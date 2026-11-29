@@ -12,7 +12,7 @@
 
 ## 빌드
 
-JDK 25와 Android SDK(platform 37)가 필요합니다. Android Studio는 없어도 됩니다.
+JDK 25와 Android SDK(platform 37.2)가 필요합니다. Android Studio는 없어도 됩니다.
 
 1. 저장소 루트에 `local.properties`를 만듭니다. 이 파일은 커밋하지 않습니다.
 
@@ -48,7 +48,8 @@ JDK 25와 Android SDK(platform 37)가 필요합니다. Android Studio는 없어�
 |---|---|---|
 | 빌드 JDK | 25 | CI와 같은 버전 |
 | 바이트코드 대상 | Java 21 | `app/build.gradle.kts`의 `sourceCompatibility`, `jvmTarget` |
-| compileSdk, targetSdk | 37 | 최신 안정 플랫폼 |
+| compileSdk | 37.2 | Compose 의존성의 최소 컴파일 SDK |
+| targetSdk | 37 | 플랫폼 동작 대상 |
 | minSdk | 26 (Android 8.0) | `app/build.gradle.kts` 설정값 |
 | 애플리케이션 ID | `com.sunseat.app` | 카카오 개발자 콘솔에 등록한 패키지와 같아야 한다 |
 
