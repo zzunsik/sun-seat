@@ -39,6 +39,7 @@ class SunBandUiTest {
                 }
             }
         }
+        compose.onNodeWithTag("candidate_sun_band_0", useUnmergedTree = true).assertExists()
         if (!night) {
             compose.onNodeWithText("그늘 가장 많음", useUnmergedTree = true).assertIsDisplayed()
             listOf("가장 빠름", "그늘 가장 많음").forEach { label ->
@@ -63,4 +64,11 @@ class SunBandUiTest {
     @Test fun night() = render(false, night = true)
     @Test @Config(qualifiers = "w320dp-h844dp-xxhdpi") fun largeLight() = render(false, true)
     @Test @Config(qualifiers = "w320dp-h844dp-xxhdpi") fun largeDark() = render(true, true)
+
+    @Test fun previewTimeBarKeepsItsExistingLayoutWithoutSunBand() {
+        val item = CandidatesFixtures.busOnly.toUi(0, null, true)
+        compose.setContent { SunSeatTheme { RouteSegmentBar(item) } }
+        compose.onNodeWithTag("route_bar_0", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("candidate_sun_band_0", useUnmergedTree = true).assertDoesNotExist()
+    }
 }

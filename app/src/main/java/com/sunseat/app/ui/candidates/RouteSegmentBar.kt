@@ -94,7 +94,7 @@ private fun partColor(item: CandidateUi, index: Int): Color = when (item.chosen.
 
 /** Eight dp graphic; labels wrap below and never live inside proportional segments. */
 @Composable
-fun RouteSegmentBar(item: CandidateUi, modifier: Modifier = Modifier, taxi: Boolean = false) {
+fun RouteSegmentBar(item: CandidateUi, modifier: Modifier = Modifier, taxi: Boolean = false, showSunBand: Boolean = false) {
     val parts = routeTimeParts(item)
     val fractions = routeTimeFractions(item)
     val colors = parts.map { partColor(item, it.range.first) }
@@ -142,7 +142,7 @@ fun RouteSegmentBar(item: CandidateUi, modifier: Modifier = Modifier, taxi: Bool
                 x += width + gap
             }
         }
-        RouteSunBand(item, fractions)
+        if (showSunBand) RouteSunBand(item, fractions)
         Text(labels.joinToString(" · "), modifier = Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
     }
 }

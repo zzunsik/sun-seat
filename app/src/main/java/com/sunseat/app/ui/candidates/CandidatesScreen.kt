@@ -683,7 +683,7 @@ internal fun CandidateCard(item: CandidateUi, selected: Boolean, request: TripRe
                     },
                 )
                 CandidateScheduleFare(item, taxi)
-                RouteSegmentBar(item, taxi = taxi)
+                RouteSegmentBar(item, taxi = taxi, showSunBand = true)
                 if (request.mode == TravelMode.TRANSIT) {
                     val walkLabel = item.providedWalk?.let { walking ->
                         if (!walking.isZero && walking < java.time.Duration.ofMinutes(1)) stringResource(R.string.candidates_transfer_walk_under_minute)
