@@ -66,6 +66,12 @@ sealed interface TripAdvice {
 /** 운전자 눈부심 구간을 출발 기준 분으로 나타낸 것. */
 data class GlareWindow(val start: Instant, val end: Instant, val fromMinute: Long, val toMinute: Long)
 
+/** Recommended-seat timeline. Excluded walks/underground/unknown-ground legs have no intervals. */
+enum class RecommendedExposure { SUN, SHADE, NO_SUN }
+data class RecommendedInterval(val legIndex: Int, val start: Instant, val end: Instant, val exposure: RecommendedExposure) {
+    val duration: Duration get() = Duration.between(start, end)
+}
+
 data class TripResult(
     val departure: Instant,
     val arrival: Instant,
@@ -90,6 +96,8 @@ data class TripResult(
     val glare: List<GlareWindow>,
     /** End of the modeled leg timeline; waiting/access time has no geometry. */
     val modeledArrival: Instant = arrival,
+    /** Same sampled intervals that produce the recommended-seat totals; never inferred from aggregate minutes. */
+    val recommendedIntervals: List<RecommendedInterval> = emptyList(),
 )
 
 /**
@@ -210,14 +218,28 @@ class TripAdvisor(
             else -> sits.maxBy { s -> rides.first { it.advice == s }.leg.duration }.let { TripAdvice.Sit(it.side, it.carSeats) }
         }
 
-        var shade = Duration.ZERO
-        var sun = Duration.ZERO
-        rides.forEach { r ->
-            val side = (r.advice as? LegAdvice.Sit)?.side
-            val got = r.followedSun ?: (if (side == null) minOf(r.leftSun, r.rightSun) else r.sun(side)).coerceAtMost(r.leg.duration)
-            sun += got
-            shade += r.leg.duration - got
-        }
+        val recommendedIntervals = rides.flatMap { r ->
+            val le = exposure.legs.first { it.legIndex == r.index }
+            val seat = r.advice as? LegAdvice.Sit
+            // NoDifference previously used the lower whole-leg exposure, not a side chosen per segment.
+            val fallback = if (r.leftSun <= r.rightSun) Side.LEFT else Side.RIGHT
+            if (le.segments.isEmpty()) {
+                // No geometry means no observation, not night. Leave that portion of the band blank.
+                emptyList()
+            } else le.segments.map { segment ->
+                val side = seat?.sideAt(segment.startTime) ?: fallback
+                val state = when {
+                    segment.sun.altitude <= 0 -> RecommendedExposure.NO_SUN
+                    side in illumination(le.leg, segment).first -> RecommendedExposure.SUN
+                    else -> RecommendedExposure.SHADE
+                }
+                RecommendedInterval(r.index, segment.startTime, segment.endTime, state)
+            }
+        }.filter { it.end > it.start }
+        val sun = recommendedIntervals.filter { it.exposure == RecommendedExposure.SUN }
+            .fold(Duration.ZERO) { total, interval -> total + interval.duration }
+        // Preserve the existing non-direct-light total, including nighttime. All-night UI remains "해 없음".
+        val shade = rides.fold(Duration.ZERO) { total, ride -> total + ride.leg.duration } - sun
 
         val leftTotal = rides.fold(Duration.ZERO) { acc, r -> acc + r.leftSun }
         val rightTotal = rides.fold(Duration.ZERO) { acc, r -> acc + r.rightSun }
@@ -260,6 +282,7 @@ class TripAdvisor(
             rightSpans = spans(Side.RIGHT),
             walkSpans = walkSpans,
             glare = glare,
+            recommendedIntervals = recommendedIntervals,
         )
     }
 

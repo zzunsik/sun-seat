@@ -17,6 +17,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
@@ -45,7 +46,8 @@ import kotlin.math.abs
 internal val LocalCabinPreview = staticCompositionLocalOf<Boolean?> { null }
 
 @Composable
-internal fun CabinPanel(point: TimelinePoint, mode: TravelMode, state: SimulationUiState, actions: SimulationActions) {
+internal fun CabinPanel(point: TimelinePoint, mode: TravelMode, state: SimulationUiState, actions: SimulationActions,
+    currentTime: String? = null, rideLabel: String? = null, rideColor: Color = Color.Unspecified) {
     val manual=state.models[point.legIndex]
     val profile=remember(point.leg,mode,manual) { CabinProfile.forLeg(point.leg,mode,manual) } ?: return
     val chosen=state.seats[point.legIndex]?.let { id -> profile.seats.firstOrNull { it.id==id } }
@@ -77,33 +79,50 @@ internal fun CabinPanel(point: TimelinePoint, mode: TravelMode, state: Simulatio
             stringResource(coverageText(light.lit(chosen.id,SeatSurface.BACK))))
     }
     @Composable fun SeatSummary() {
-        // #161: 글이 한 줄에 안 들어가면 "자리 고르기"를 아래로 내려 글이 단어 중간에서 꺾이지 않게 한다(DESIGN 4.4).
-        // "모형 2번"은 한 덩어리로 둔다(어절 줄바꿈이 "모형"과 "2번" 사이에서 줄을 바꾸지 않게 이음 공백).
-        val seatTitle=stringResource(R.string.simulation_selected_seat,chosen.label().replace(Regex(" (?=\\d+번)"),"\u00A0"))
-        val seatTitleStyle=MaterialTheme.typography.titleSmall.copy(lineBreak=WordLineBreak,localeList=KoreanLocale)
-        val profileStyle=MaterialTheme.typography.bodySmall.copy(lineBreak=WordLineBreak,localeList=KoreanLocale)
-        com.sunseat.app.ui.components.ReflowRow(modifier = Modifier.fillMaxWidth(), headlines = listOf(seatTitle to seatTitleStyle, profileLabel to profileStyle), text = {
-            Column {
-                Text(seatTitle,style=seatTitleStyle)
-                Text(profileLabel,style=profileStyle,color=SunSeatTheme.scheme.onSurfaceVariant)
-            }
-        }, action = {
-            Box {
-                QuietButton(onClick={choosing=true}) { Text(stringResource(R.string.simulation_choose_seat)) }
-                DropdownMenu(expanded=choosing,onDismissRequest={choosing=false},modifier=Modifier.heightIn(max=Sizes.cabinHeight)) {
-                    profile.seats.forEach { s -> DropdownMenuItem(text={Text(s.label())},
-                        modifier=Modifier.semantics { selected=s.id==chosen.id },
-                        leadingIcon=if(s.id==chosen.id) ({ Icon(painterResource(R.drawable.ic_ms_check),null) }) else null,
-                        onClick={actions.seat(point.legIndex,s.id);choosing=false}) }
+        Surface(Modifier.fillMaxWidth().testTag("simulation_seat_card"),
+            color=SunSeatTheme.scheme.surfaceContainer, shape=MaterialTheme.shapes.large,
+            border=androidx.compose.foundation.BorderStroke(Sizes.hairline,SunSeatTheme.scheme.outlineVariant)) {
+            Column(Modifier.padding(Spacing.l),verticalArrangement=Arrangement.spacedBy(Spacing.xs)) {
+            // #161: 글이 한 줄에 안 들어가면 "자리 고르기"를 아래로 내려 글이 단어 중간에서 꺾이지 않게 한다(DESIGN 4.4).
+            // "모형 2번"은 한 덩어리로 둔다(어절 줄바꿈이 "모형"과 "2번" 사이에서 줄을 바꾸지 않게 이음 공백).
+            val seatTitle=stringResource(R.string.simulation_selected_seat,chosen.label().replace(Regex(" (?=\\d+번)"),"\u00A0"))
+            val seatTitleStyle=MaterialTheme.typography.titleSmall.copy(lineBreak=WordLineBreak,localeList=KoreanLocale)
+            val profileStyle=MaterialTheme.typography.bodySmall.copy(lineBreak=WordLineBreak,localeList=KoreanLocale)
+            com.sunseat.app.ui.components.ReflowRow(modifier = Modifier.fillMaxWidth(), headlines = listOf(seatTitle to seatTitleStyle, profileLabel to profileStyle), text = {
+                Column {
+                    Text(seatTitle,style=seatTitleStyle)
+                    Text(profileLabel,style=profileStyle,color=SunSeatTheme.scheme.onSurfaceVariant)
                 }
+            }, action = {
+                Box {
+                    QuietButton(onClick={choosing=true}) { Text(stringResource(R.string.simulation_choose_seat)) }
+                    DropdownMenu(expanded=choosing,onDismissRequest={choosing=false},modifier=Modifier.heightIn(max=Sizes.cabinHeight)) {
+                        profile.seats.forEach { s -> DropdownMenuItem(text={Text(s.label())},
+                            modifier=Modifier.semantics { selected=s.id==chosen.id },
+                            leadingIcon=if(s.id==chosen.id) ({ Icon(painterResource(R.drawable.ic_ms_check),null) }) else null,
+                            onClick={actions.seat(point.legIndex,s.id);choosing=false}) }
+                    }
+                }
+            })
+            Text(summary,style=MaterialTheme.typography.bodySmall.copy(lineBreak=WordLineBreak,localeList=KoreanLocale))
             }
-        })
-        Text(summary,style=MaterialTheme.typography.bodySmall.copy(lineBreak=WordLineBreak,localeList=KoreanLocale))
+        }
     }
     // Keep the full viewport first in the short landscape panel; text remains scrollable below it.
     val configuration = LocalConfiguration.current
     val landscape = configuration.screenWidthDp > configuration.screenHeightDp
-    if (!landscape) SeatSummary()
+    @Composable fun Moment() {
+        if(currentTime!=null) {
+            val exposure=when {
+                !available || point.sun==null || point.sun.altitude<=0 -> null
+                light.lit(chosen.id,SeatSurface.CUSHION)>0 || light.lit(chosen.id,SeatSurface.BACK)>0 -> com.sunseat.app.ui.components.Exposure.Sun
+                else -> com.sunseat.app.ui.components.Exposure.Shade
+            }
+            SimulationMomentSummary(currentTime,rideLabel,rideColor,exposure,
+                stringResource(if(!available || point.sun==null) R.string.simulation_cabin_unavailable else R.string.candidates_no_sun))
+        }
+    }
+    if (!landscape) { Moment(); SeatSummary() }
     val description=stringResource(R.string.simulation_scene_description,chosen.label(),summary,
         point.sun?.azimuth?.toInt() ?: 0,point.sun?.altitude?.toInt() ?: 0)
     var toggle by remember { mutableStateOf(IntSize.Zero) }
@@ -113,7 +132,7 @@ internal fun CabinPanel(point: TimelinePoint, mode: TravelMode, state: Simulatio
             QuietButton(onClick={actions.camera(!state.interior)}) { Text(stringResource(if(state.interior) R.string.simulation_overview else R.string.simulation_inside)) }
         }
     }
-    if (landscape) SeatSummary()
+    if (landscape) { Moment(); SeatSummary() }
     if(profile.kind in BusModels.kinds) BusModelRow(point,mode,profile,manual,state,actions)
     recommended?.let { Text(stringResource(R.string.simulation_recommended_seat,
         if(point.leg.mode==Mode.CAR) it.label() else point.spot!!.label()),style=MaterialTheme.typography.bodySmall.copy(lineBreak=WordLineBreak,localeList=KoreanLocale)) }
