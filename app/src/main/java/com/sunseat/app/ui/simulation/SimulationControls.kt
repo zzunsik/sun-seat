@@ -72,7 +72,7 @@ internal fun SimulationControls(result: TripResult, boundaries: List<Float>, sta
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun PlaybackButtons(state: SimulationUiState, available: Boolean, actions: SimulationActions, modifier: Modifier) {
+private fun PlaybackButtons(state: SimulationUiState, available: Boolean, actions: SimulationActions, modifier: Modifier = Modifier) {
     val scheme=SunSeatTheme.scheme
     val haptics=rememberSunSeatHaptics()
     val options=listOf(1,2,4).map { ChoiceOption(stringResource(R.string.simulation_speed,it)) }
