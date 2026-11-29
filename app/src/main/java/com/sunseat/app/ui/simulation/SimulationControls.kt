@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -106,13 +107,24 @@ private fun ExposureTracks(result: TripResult, boundaries: List<Float>, progress
     val colors=SunSeatTheme.colors
     val scheme=SunSeatTheme.scheme
     val duration=Duration.between(result.departure,result.modeledArrival).toMillis().coerceAtLeast(1)
+    // Sampling boundaries are not visual gaps. Paint each continuous state in one rectangle.
+    val intervals=remember(result.recommendedIntervals) {
+        result.recommendedIntervals.sortedBy {it.start}.fold(mutableListOf<RecommendedInterval>()) { merged, interval ->
+            val next=interval.copy(exposure=if(interval.exposure==RecommendedExposure.NO_SUN) RecommendedExposure.NO_SUN else RecommendedExposure.SHADE)
+            val last=merged.lastOrNull()
+            if(last!=null && last.exposure==next.exposure && last.end>=next.start)
+                merged[merged.lastIndex]=last.copy(end=maxOf(last.end,next.end))
+            else merged.add(next)
+            merged
+        }
+    }
     Column(Modifier.fillMaxWidth().clearAndSetSemantics {},verticalArrangement=Arrangement.spacedBy(Spacing.xs)) {
         listOf(result.leftSpans,result.rightSpans).forEachIndexed { index,spans ->
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Text(stringResource(if(index==0) R.string.common_left else R.string.common_right),Modifier.width(Sizes.timelineLabel),style=MaterialTheme.typography.labelSmall)
                 Canvas(Modifier.weight(1f).padding(horizontal=Sizes.sliderThumbWidth/2).height(Sizes.exposureBar).clip(CapsuleShape)) {
                     drawRect(scheme.surfaceContainerHigh)
-                    result.recommendedIntervals.forEach { interval ->
+                    intervals.forEach { interval ->
                         val start=(Duration.between(result.departure,interval.start).toMillis().toFloat()/duration).coerceIn(0f,1f)
                         val end=(Duration.between(result.departure,interval.end).toMillis().toFloat()/duration).coerceIn(start,1f)
                         drawRect(if(interval.exposure==RecommendedExposure.NO_SUN) scheme.outlineVariant else colors.shade,Offset(start*size.width,0f),Size((end-start)*size.width,size.height))
