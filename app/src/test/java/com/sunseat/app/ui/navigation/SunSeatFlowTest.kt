@@ -13,6 +13,8 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -183,22 +185,22 @@ class SunSeatFlowTest {
         compose.onNode(hasClickAction() and hasText(ride)).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntil(10_000) {
             compose.mainClock.advanceTimeByFrame()
-            compose.onAllNodesWithText(text(R.string.simulation_pause)).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription(text(R.string.simulation_pause)).fetchSemanticsNodes().isNotEmpty()
         }
         // #56: 진입하면 자동으로 이동한다. 자동 시계를 멈춘 채 프레임을 직접 넘긴다.
-        compose.onNode(hasClickAction() and hasText(text(R.string.simulation_pause))).assertExists()
+        compose.onNode(hasClickAction() and hasContentDescription(text(R.string.simulation_pause))).assertExists()
         val before = scrubLabel()
         compose.mainClock.advanceTimeBy(2_000)
-        compose.onNode(hasClickAction() and hasText(text(R.string.simulation_pause))).performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(hasClickAction() and hasContentDescription(text(R.string.simulation_pause))).performSemanticsAction(SemanticsActions.OnClick)
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.autoAdvance = true
-        compose.onNode(hasClickAction() and hasText(text(R.string.simulation_play))).assertExists()
+        compose.onNode(hasClickAction() and hasContentDescription(text(R.string.simulation_play))).assertExists()
         assertNotEquals(before, scrubLabel())
 
         // 뒤로: 결과 → 후보(정렬·필터·선택 유지) → 입력(출발·도착 유지)
         back()
         waitForText(text(R.string.result_legs))
-        compose.onNodeWithText(text(R.string.simulation_play)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(text(R.string.simulation_play)).assertDoesNotExist()
         back()
         waitForText("30분")
         assertSort(R.string.candidates_sort_walk)
