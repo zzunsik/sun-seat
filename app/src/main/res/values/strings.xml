@@ -295,6 +295,7 @@
     <string name="simulation_pause">일시정지</string>
     <string name="simulation_speed">%1$d배</string>
     <string name="simulation_slider">재생 시각</string>
+    <string name="simulation_speed_group">재생 속도</string>
     <string name="diagram_no_sun">햇빛 없이 양쪽 자리 모두 그늘이에요.</string>
     <string name="simulation_speed_hint">1초에 %1$d분</string>
     <string name="search_error_unavailable">장소 검색을 사용할 수 없어요.\n앱 업데이트를 확인해 주세요.</string>
