@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -20,6 +21,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.sunseat.app.R
 import com.sunseat.app.domain.Mode
+import com.sunseat.app.domain.RecommendedExposure
 import com.sunseat.app.ui.formatDuration
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.Sizes
@@ -36,6 +38,33 @@ internal fun routeTimeFractions(item: CandidateUi): List<Float> {
     val seconds = routeTimeParts(item).map { (it.duration.seconds.toDouble() + it.duration.nano / 1_000_000_000.0).coerceAtLeast(0.0) }
     val total = seconds.sum()
     return seconds.map { if (total > 0) (it / total).toFloat() else 0f }
+}
+
+internal data class SunBandCell(val start: Float, val end: Float, val exposure: RecommendedExposure)
+
+/** Each cell is relative to its original boarding's time-bar column, not the API total/remainder. */
+internal fun routeSunCells(item: CandidateUi): List<List<SunBandCell>> {
+    val result = item.chosen.cachedResult
+    var offset = Duration.ZERO
+    return routeTimeParts(item).map { part ->
+        val partStart = offset
+        offset += part.duration
+        if (result == null || part.duration.isZero) emptyList() else {
+            fun position(time: java.time.Instant): Float =
+                (Duration.between(result.departure + partStart, time).toNanos().toDouble() / part.duration.toNanos()).toFloat().coerceIn(0f, 1f)
+            val cells = result.recommendedIntervals.filter { it.legIndex in part.range }.map {
+                SunBandCell(position(it.start), position(it.end), it.exposure)
+            }.filter { it.end > it.start }
+            buildList {
+                cells.forEach { cell ->
+                    val previous = lastOrNull()
+                    if (previous != null && previous.exposure == cell.exposure && previous.end == cell.start)
+                        set(lastIndex, previous.copy(end = cell.end))
+                    else add(cell)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -113,7 +142,49 @@ fun RouteSegmentBar(item: CandidateUi, modifier: Modifier = Modifier, taxi: Bool
                 x += width + gap
             }
         }
+        RouteSunBand(item, fractions)
         Text(labels.joinToString(" · "), modifier = Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+    }
+}
+
+/** Decorative duplicate of the row's exposure summary; excluded sections remain genuinely empty. */
+@Composable
+private fun RouteSunBand(item: CandidateUi, fractions: List<Float>) {
+    val parts = remember(item.chosen.cachedResult, item.chosen.route) { routeSunCells(item) }
+    val colors = SunSeatTheme.colors
+    val noSun = SunSeatTheme.scheme.surfaceContainerHighest
+    Canvas(Modifier.fillMaxWidth().height(Sizes.sunBand).testTag("candidate_sun_band_${item.id}").clearAndSetSemantics { }) {
+        val gap = Sizes.routeBarGap.toPx()
+        val available = (size.width - gap * (fractions.count { it > 0 } - 1).coerceAtLeast(0)).coerceAtLeast(0f)
+        var x = 0f
+        parts.forEachIndexed { index, cells ->
+            if (fractions[index] <= 0f) return@forEachIndexed
+            val width = available * fractions[index]
+            cells.forEachIndexed { cellIndex, cell ->
+                // Inset separators without changing the shared time coordinate system.
+                val left = x + width * cell.start + if (cellIndex > 0) gap / 2 else 0f
+                val right = x + width * cell.end - if (cellIndex < cells.lastIndex) gap / 2 else 0f
+                if (right > left) {
+                    val color = when (cell.exposure) {
+                        RecommendedExposure.SUN -> colors.sun
+                        RecommendedExposure.SHADE -> colors.shade
+                        RecommendedExposure.NO_SUN -> noSun
+                    }
+                    drawRect(color, Offset(left, 0f), Size(right - left, size.height))
+                    if (cell.exposure == RecommendedExposure.SUN) {
+                        drawContext.canvas.save()
+                        drawContext.canvas.clipRect(left, 0f, right, size.height)
+                        var hatch = left - size.height
+                        while (hatch < right) {
+                            drawLine(colors.onSun.copy(alpha = .35f), Offset(hatch, size.height), Offset(hatch + size.height, 0f), Sizes.hairline.toPx())
+                            hatch += Spacing.xs.toPx()
+                        }
+                        drawContext.canvas.restore()
+                    }
+                }
+            }
+            x += width + gap
+        }
     }
 }
 
