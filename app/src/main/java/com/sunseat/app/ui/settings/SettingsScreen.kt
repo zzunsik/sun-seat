@@ -122,20 +122,21 @@ private fun UpdateCheckRow(ui: SettingsUpdateUi) {
     }
     Row(
         Modifier.fillMaxWidth().heightIn(min = Sizes.listRowInteractive)
-            .clickable(role = Role.Button, onClick = ui.onCheck)
+            .clickable(enabled = ui.check != UpdateCheckUi.Checking, role = Role.Button, onClick = ui.onCheck)
             .testTag(SETTINGS_UPDATE_CHECK_TAG)
             .padding(vertical = Spacing.s),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Text(stringResource(R.string.settings_update_check), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+            // 같은 화면의 다른 행동(즐겨찾기 관리·라이선스)처럼 굵은 라벨로 눌리는 행임을 보인다(DESIGN 4.3).
+            Text(stringResource(R.string.settings_update_check), style = MaterialTheme.typography.labelLarge, color = scheme.onSurface)
             Text(stringResource(R.string.settings_version, ui.installedVersion), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             if (status != null) Text(status, style = MaterialTheme.typography.bodySmall,
                 color = if (ui.check == UpdateCheckUi.Failed) scheme.error else scheme.onSurface,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
-        Icon(painterResource(R.drawable.ic_ms_refresh), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium), tint = scheme.onSurfaceVariant)
+        Icon(painterResource(R.drawable.ic_ms_refresh), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium), tint = scheme.onSurface)
     }
     val available = ui.check as? UpdateCheckUi.Available
     if (available != null && available.dialog) UpdateDialog(available.version, onOpen = { ui.onOpen(available.version) }, onDismiss = ui.onDismiss)

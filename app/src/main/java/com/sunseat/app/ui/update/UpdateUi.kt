@@ -25,6 +25,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import com.sunseat.app.R
 import com.sunseat.app.data.update.GitHubReleaseRepository
+import com.sunseat.app.ui.components.PrimaryButton
 import com.sunseat.app.ui.components.QuietButton
 import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.Spacing
@@ -77,7 +78,7 @@ fun UpdateDialog(version: String, onOpen: () -> Unit, onDismiss: () -> Unit, onS
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { UpdateDialogTitle(version) },
-        text = { UpdateDialogText() },
+        text = { UpdateDialogText(skippable = onSkip != null) },
         confirmButton = { UpdateDialogButtons(onOpen = onOpen, onDismiss = onDismiss, onSkip = onSkip) },
         containerColor = scheme.surface,
         titleContentColor = scheme.onSurface,
@@ -85,21 +86,33 @@ fun UpdateDialog(version: String, onOpen: () -> Unit, onDismiss: () -> Unit, onS
     )
 }
 
-/** 대화상자 조각. 대화상자는 창이 따로 떠서 스크린샷·접근성 테스트가 조각을 따로 그린다. */
 @Composable
 internal fun UpdateDialogTitle(version: String) {
     Text(stringResource(R.string.update_dialog_title, version), style = MaterialTheme.typography.titleLarge)
 }
 
+/** 본문은 어절 단위로 줄을 바꾼다(DESIGN 4.4). 건너뛸 수 있으면 건너뛴 뒤 어떻게 되는지 함께 적는다. */
 @Composable
-internal fun UpdateDialogText() {
-    Text(stringResource(R.string.update_dialog_text), style = MaterialTheme.typography.bodyMedium)
+internal fun UpdateDialogText(skippable: Boolean) {
+    val style = MaterialTheme.typography.bodyMedium.copy(lineBreak = WordLineBreak, localeList = KoreanLocale)
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        Text(stringResource(R.string.update_dialog_text), style = style)
+        if (skippable) Text(stringResource(R.string.update_dialog_skip_detail), style = style)
+    }
 }
+
+private val WordLineBreak = androidx.compose.ui.text.style.LineBreak(
+    strategy = androidx.compose.ui.text.style.LineBreak.Strategy.HighQuality,
+    strictness = androidx.compose.ui.text.style.LineBreak.Strictness.Normal,
+    wordBreak = androidx.compose.ui.text.style.LineBreak.WordBreak.Phrase,
+)
+private val KoreanLocale = androidx.compose.ui.text.intl.LocaleList("ko-KR")
 
 @Composable
 internal fun UpdateDialogButtons(onOpen: () -> Unit, onDismiss: () -> Unit, onSkip: (() -> Unit)?) {
     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        QuietButton(onClick = onOpen) { Text(stringResource(R.string.update_dialog_open), softWrap = false) }
+        // 이 대화상자의 주 행동은 "열기" 하나다(DESIGN 4.3). 나머지는 조용한 행동.
+        PrimaryButton(onClick = onOpen) { Text(stringResource(R.string.update_dialog_open), softWrap = false) }
         if (onSkip != null) QuietButton(onClick = onSkip) { Text(stringResource(R.string.update_dialog_skip), softWrap = false) }
         QuietButton(onClick = onDismiss) { Text(stringResource(R.string.update_dialog_close), softWrap = false) }
     }

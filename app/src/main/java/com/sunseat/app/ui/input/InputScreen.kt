@@ -160,7 +160,10 @@ fun InputScreen(
                         if (headerScroll.canScrollForward) HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = scheme.outlineVariant)
                     }
                 }
-                if (updateVersion != null) com.sunseat.app.ui.update.UpdateNotice(updateVersion, onClick = { showUpdate = true })
+                // 새 버전 안내는 가장 낮은 순위다. 지금 할 일을 알리는 안내(위치·같은 장소)가 떠 있으면 그동안 미룬다.
+                // 좁은 화면·큰 글자에서 안내가 쌓여 지도 띠와 현재 위치 버튼을 덮지 않게 한다(DESIGN 4.5).
+                if (updateVersion != null && state.locationMessageRes == null && !state.sameEndpoints)
+                    com.sunseat.app.ui.update.UpdateNotice(updateVersion, onClick = { showUpdate = true })
                 if (state.locationMessageRes != null) LocationNotice(state, actions)
                 if (state.sameEndpoints) Surface(color = scheme.surface, shape = MaterialTheme.shapes.large, border = androidx.compose.foundation.BorderStroke(Sizes.hairline, scheme.outlineVariant)) {
                     Text(stringResource(R.string.input_same_endpoints), Modifier.fillMaxWidth().padding(Spacing.l), style = MaterialTheme.typography.bodyMedium, color = scheme.error)

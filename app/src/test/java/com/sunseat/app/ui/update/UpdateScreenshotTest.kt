@@ -95,13 +95,42 @@ class UpdateScreenshotTest {
         compose.assertNoTextUnderOverlays()
     }
 
+    /**
+     * 좁은 화면·큰 글자에서 안내가 쌓여 현재 위치 버튼을 덮지 않도록, 위치 안내가 떠 있는 동안 새 버전 안내는 미룬다.
+     * 안내만 있을 때는 긴 장소 이름 + 1.5배 글자에서도 다른 부품을 가리지 않는다(DESIGN 4.5).
+     */
+    @Config(qualifiers = "w320dp-h640dp-xxhdpi")
+    @Test fun noticeWaitsWhileALocationMessageIsShown() {
+        render(false, 1.5f) { InputScreen(input.copy(locationMessageRes = com.sunseat.app.R.string.location_approximate_only), InputActions(), updateVersion = "0.2.0") }
+        compose.onNodeWithText(org.robolectric.RuntimeEnvironment.getApplication().getString(com.sunseat.app.R.string.location_approximate_only)).assertExists()
+        compose.onNodeWithTag(UPDATE_NOTICE_TAG).assertDoesNotExist()
+    }
+
+    @Config(qualifiers = "w320dp-h640dp-xxhdpi")
+    @Test fun noticeWaitsWhileEndpointsAreTheSame() {
+        render(false) { InputScreen(input.copy(destination = input.origin), InputActions(), updateVersion = "0.2.0") }
+        compose.onNodeWithTag(UPDATE_NOTICE_TAG).assertDoesNotExist()
+    }
+
+    @Config(qualifiers = "w320dp-h844dp-xxhdpi")
+    @Test fun noticeWithLongNamesAndLargeTextCoversNothing() {
+        val longNames = input.copy(
+            origin = Endpoint(NamedPlace("가상구 예시동 아주 긴 이름의 견본 버스 정류장 앞", LatLng(37.55, 126.97))),
+            destination = Endpoint(NamedPlace("견본시 예시로 아주 긴 이름의 견본 복합 문화 공간 정문", LatLng(37.50, 127.03))),
+        )
+        render(false, 1.5f) { InputScreen(longNames, InputActions(), updateVersion = "0.2.0") }
+        compose.onNodeWithTag(UPDATE_NOTICE_TAG).assertExists()
+        compose.assertNoTextUnderOverlays()
+    }
+
     @OptIn(ExperimentalRoborazziApi::class)
     private fun dialog(dark: Boolean, fontScale: Float = 1f, name: String) {
         compose.enableAccessibilityChecks()
         // 대화상자 창은 창 설정의 글자 배율을 따르므로 기기 글자 배율도 함께 바꾼다.
         org.robolectric.RuntimeEnvironment.setFontScale(fontScale)
         render(dark, fontScale) { UpdateDialog("0.2.0", onOpen = {}, onDismiss = {}, onSkip = {}) }
-        compose.onNodeWithText("릴리스 페이지 열기").assertIsDisplayed()
+        compose.onNodeWithText("내려받기 페이지 열기").assertIsDisplayed()
+        compose.onNodeWithText("건너뛰면 다음 버전이 나올 때까지 알리지 않아요.").assertIsDisplayed()
         compose.onNodeWithText("이 버전 건너뛰기").assertIsDisplayed()
         compose.onRoot().tryPerformAccessibilityChecks()
         captureScreenRoboImage("src/test/screenshots/$name.png")
@@ -132,6 +161,11 @@ class UpdateScreenshotTest {
     @Test fun settingsFailedSmallLargeLight() = settingsRows(false, UpdateCheckUi.Failed, 1.5f, "update_settings_failed_small_large_light")
     @Config(qualifiers = "w320dp-h1600dp-xxhdpi")
     @Test fun settingsFailedSmallLargeDark() = settingsRows(true, UpdateCheckUi.Failed, 1.5f, "update_settings_failed_small_large_dark")
+
+    @Config(qualifiers = "w390dp-h1200dp-xxhdpi")
+    @Test fun settingsCheckingLight() = settingsRows(false, UpdateCheckUi.Checking, name = "update_settings_checking_light")
+    @Config(qualifiers = "w390dp-h1200dp-xxhdpi")
+    @Test fun settingsAvailableDark() = settingsRows(true, UpdateCheckUi.Available("0.2.0", dialog = false), name = "update_settings_available_dark")
 
     @Test fun subjectParticleFollowsTheLastDigit() {
         assertEquals("이", subjectParticle("0.2.0"))
