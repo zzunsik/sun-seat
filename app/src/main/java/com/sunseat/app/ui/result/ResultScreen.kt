@@ -41,7 +41,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
@@ -81,6 +83,7 @@ import com.sunseat.app.ui.components.SunLoader
 import com.sunseat.app.ui.components.SunSpan
 import com.sunseat.app.ui.components.Tick
 import com.sunseat.app.ui.formatDuration
+import com.sunseat.app.ui.theme.CapsuleShape
 import com.sunseat.app.ui.theme.Motion
 import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.Spacing
@@ -309,7 +312,7 @@ private fun ResultContent(
                         )
                     }
                 }
-                QuietButton(onClick = actions.onSimulation) { Text(stringResource(R.string.simulation_title)) }
+                SimulationEntryRow(onClick = actions.onSimulation)
             }
         }
         if (result.glare.isNotEmpty()) {
@@ -438,6 +441,40 @@ private fun ExposureTile(exposure: Exposure, duration: String, label: String, mo
                 Icon(if (shade) SunSeatIcons.Shade else SunSeatIcons.Sun, contentDescription = null, modifier = Modifier.size(Sizes.iconSmall))
                 Text(label, style = MaterialTheme.typography.labelMedium)
             }
+        }
+    }
+}
+
+/**
+ * 햇빛 따라가기 진입 행(#226). 보조 행동 단계의 선택 톤 면 캡슐을 가로 전체로 편다.
+ * 행 전체가 누름 대상 하나이고 낭독은 제목과 보조 문구를 함께 읽는다. 큰 글자에서는 줄바꿈한다.
+ * docs/DESIGN.md 4.3, 12.4
+ */
+@Composable
+private fun SimulationEntryRow(onClick: () -> Unit) {
+    val scheme = SunSeatTheme.scheme
+    Surface(
+        onClick = onClick,
+        shape = CapsuleShape,
+        color = scheme.primaryContainer,
+        contentColor = scheme.onPrimaryContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = Spacing.touch)
+            .testTag("result_simulation_entry")
+            .semantics { role = Role.Button },
+    ) {
+        Row(
+            Modifier.padding(horizontal = Spacing.l, vertical = Spacing.m),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+        ) {
+            Icon(painterResource(R.drawable.ic_ms_play_arrow), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.simulation_title), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.result_simulation_entry_detail), style = MaterialTheme.typography.bodySmall)
+            }
+            Icon(painterResource(R.drawable.ic_ms_chevron_right), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
         }
     }
 }
