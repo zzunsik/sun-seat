@@ -55,7 +55,7 @@ class MapScrollGestureTest {
             scroll = rememberScrollState()
             Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                 Box(Modifier.fillMaxWidth().height(320.dp).testTag("above_map"))
-                AndroidView(factory = { context -> MapGestureHost(context).apply { map = RecordingMapView(context); addView(map) } },
+                AndroidView(factory = { context -> MapGestureHost(context).apply { map = RecordingMapView(context); addView(map, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT)) } },
                     Modifier.fillMaxWidth().height(240.dp).testTag("map"))
                 Box(Modifier.fillMaxWidth().height(1600.dp))
             }
