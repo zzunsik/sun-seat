@@ -5,7 +5,7 @@
 # 사용법: scripts/device-smoke.sh [-s <serial>] [--apk <apk>] [--expect-version <이름>] [--flows 1,2,...] [--lock-dir <dir>] [-o <dir>] [--no-capture]
 #   -s <serial>       기기 시리얼(없으면 ANDROID_SERIAL, 둘 다 없으면 연결된 기기가 하나일 때 그 기기)
 #   --apk <apk>       점검 전에 이 APK(debug, 또는 릴리스 전 점검의 시험판 release)를 덮어 설치한다(없으면 설치된 앱을 쓴다)
-#   --expect-version <이름>  설치된 앱의 versionName이 이 값이 아니면 기기를 조작하지 않고 끝낸다(릴리스 전 점검, 예: 0.2.0-rc.1)
+#   --expect-version <이름>  릴리스 전 점검용. 설치(--apk) 뒤 앱이 이 versionName의 release 빌드가 아니면 흐름을 돌리지 않고 끝낸다(예: 0.2.0-rc.1)
 #   --flows <목록>    돌릴 흐름 번호(쉼표). 기본 1~8 전체
 #   --lock-dir <dir>  공용 기기 잠금 폴더(SMOKE_LOCK_DIR). 시작할 때 만들고 끝나면 지운다. 이미 있으면 기기를 건드리지 않고 끝낸다
 #   -o <dir>          결과 폴더(SMOKE_OUT). 기본 ${TMPDIR:-/tmp}/sun-seat-device-smoke/<시각>. 저장소 안에 두지 않는다
@@ -18,6 +18,7 @@
 # 임시 변경. 바꾼 설정은 끝날 때(실패·중단 포함) 원래 값으로 되돌린다. adb connect/disconnect/kill-server는 쓰지 않는다.
 # 검색어는 공개 장소(서울역 → 강남역)만 쓴다. 앱의 최근 장소 목록에 이 두 곳이 남는다.
 set -uo pipefail
+[ "${BASH_VERSINFO[0]:-0}" -ge 4 ] || { echo "bash 4 이상이 필요하다(macOS 기본 /bin/bash 3.2는 안 된다. brew install bash)" >&2; exit 2; }
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'   # Git Bash가 /sdcard 같은 기기 경로를 Windows 경로로 바꾸지 않게 한다
 
 PKG=com.sunseat.app
@@ -49,7 +50,9 @@ while [ $# -gt 0 ]; do
     *) echo "알 수 없는 인자: $1" >&2; usage ;;
   esac
 done
-case ",$flows," in *[!0-9,]*) echo "--flows는 1~8 숫자를 쉼표로 이은 값이다" >&2; exit 2 ;; esac
+# 흐름 번호는 1~8만 받는다. 빈 값이나 없는 번호로 흐름 0개가 돌아 통과(종료 코드 0)로 끝나지 않게 한다.
+case ",$flows," in *[!0-9,]*|,,) echo "--flows는 1~8 숫자를 쉼표로 이은 값이다" >&2; exit 2 ;; esac
+for f in ${flows//,/ }; do case $f in [1-8]) ;; *) echo "--flows는 1~8 숫자를 쉼표로 이은 값이다(받은 값: $f)" >&2; exit 2 ;; esac; done
 
 # ---------- adb ----------
 if [ -z "${ADB:-}" ]; then
@@ -164,6 +167,10 @@ if [ -n "$expect_version" ] && [ "$app_version" != "$expect_version" ]; then
   echo "설치된 앱 versionName이 ${app_version:-(없음)}이다. 기대한 값은 $expect_version 이다(--apk로 점검할 APK를 준다)" >&2
   exit 3
 fi
+if [ -n "$expect_version" ] && [ "$app_build" != release ]; then
+  echo "설치된 앱이 debug 빌드다. 릴리스 전 점검은 시험판 release APK로 한다(--apk로 준다)" >&2
+  exit 3
+fi
 density=$(sh_ wm density | awk -F': ' '/Override/ {o=$2} /Physical/ {p=$2} END {print (o!="" ? o : p)}')
 dp() { echo $(( $1 * 160 / density )); }   # px → dp
 px() { echo $(( $1 * density / 160 )); }   # dp → px
@@ -199,9 +206,11 @@ drag() { sh_ input touchscreen swipe "$1" "$2" "$3" "$4" "${5:-800}"; }   # 지�
 motion() { [ "$1" = DOWN ] && front_or_exit "motionevent DOWN"; sh_ input motionevent "$@" 2>&1 | grep -qiE "error|unknown|usage" && return 1; return 0; }   # 누른 채 움직이기(Android 11+)
 alive() { sh_ pidof "$PKG" | grep -q .; }
 # 지도 카메라 debug 로그(#168)의 마지막 줄에서 경로 외곽 상자와 표식 상자(px)만 꺼낸다. 로그가 없으면 빈 문자열.
-footprints() { "$ADB" -s "$serial" logcat -d -s SunSeatMapCamera:D 2>/dev/null | tr -d '\r' | grep -o 'route=.*' | tail -1; }
+# 지금 떠 있는 앱 프로세스의 로그만 본다. 앞 실행(다른 빌드 포함)의 줄이 버퍼에 남아 있어도 섞이지 않는다. 공용 기기라 버퍼를 지우지 않는다.
+app_log() { local pid; pid=$(sh_ pidof "$PKG" | awk '{print $1}'); [ -n "$pid" ] || return 0; "$ADB" -s "$serial" logcat -d --pid="$pid" -s SunSeatMapCamera:D 2>/dev/null | tr -d '\r'; }
+footprints() { app_log | grep -o 'route=.*' | tail -1; }
 # 지도 카메라 debug 로그의 마지막 줄(모드부터). 로그가 없으면 빈 문자열.
-camera_line() { "$ADB" -s "$serial" logcat -d -s SunSeatMapCamera:D 2>/dev/null | tr -d '\r' | grep -o 'mode=.*' | tail -1; }
+camera_line() { app_log | grep -o 'mode=.*' | tail -1; }
 # #181: 첫 지도 맞춤이 적용되고 카메라가 멈출 때까지 기다린다: 마지막 줄이 mode=Fitted(...)이고 2초 뒤에도 같다. 시간(초) 안에 안 되면 1.
 wait_fitted() {
   local end=$(( SECONDS + ${1:-20} )) prev="" cur

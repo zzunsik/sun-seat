@@ -14,7 +14,7 @@
 
 ## 준비
 
-- bash(Linux·macOS, Windows는 Git Bash), `adb`(PATH, `ADB` 환경 변수, 또는 `ANDROID_HOME`·기본 SDK 위치의 `platform-tools`)
+- bash 4 이상(Linux, macOS는 `brew install bash`, Windows는 Git Bash. macOS 기본 `/bin/bash` 3.2에서는 사용법 오류로 끝난다), `adb`(PATH, `ADB` 환경 변수, 또는 `ANDROID_HOME`·기본 SDK 위치의 `platform-tools`)
 - 기기는 `adb devices`에 `device`로 보여야 한다. 스크립트는 `adb connect`·`disconnect`·`kill-server`를 쓰지 않는다. 연결은 직접 한다.
 - 잠금 화면이 없거나 풀려 있어야 한다. 꺼진 화면은 스크립트가 `KEYCODE_WAKEUP`으로 깨우고, 그래도 잠금 화면이면 아무것도 하지 않고 끝낸다(종료 코드 3).
 - 카카오 키가 들어간 debug APK(`./gradlew assembleDebug`, 키는 `local.properties`). 경로 검색·지도에 실제 카카오 서버를 쓴다.
@@ -31,8 +31,8 @@ scripts/device-smoke.sh -s <serial> --flows 2,4          # 일부 흐름만
 | --- | --- | --- |
 | `-s <serial>` | `ANDROID_SERIAL` | 기기. 없으면 연결된 기기가 하나일 때 그 기기 |
 | `--apk <apk>` | | 점검 전에 덮어 설치할 APK(debug, 또는 시험판 release). 없으면 설치된 앱을 쓴다 |
-| `--expect-version <이름>` | | 설치된 앱의 `versionName`이 이 값이 아니면 기기를 조작하지 않고 끝낸다(종료 코드 3). 릴리스 전 점검에서 시험판 버전을 준다 |
-| `--flows <목록>` | | 흐름 번호(쉼표). 기본 `1,2,3,4,5,6,7,8` |
+| `--expect-version <이름>` | | 릴리스 전 점검용. 설치(`--apk`) 뒤 앱이 이 `versionName`의 release 빌드가 아니면 흐름을 돌리지 않고 끝낸다(종료 코드 3). 시험판 버전을 준다 |
+| `--flows <목록>` | | 흐름 번호(쉼표, 1~8만). 기본 `1,2,3,4,5,6,7,8`. 빈 값이나 없는 번호는 사용법 오류다 |
 | `--lock-dir <dir>` | `SMOKE_LOCK_DIR` | 공용 기기 잠금 폴더(아래) |
 | `-o <dir>` | `SMOKE_OUT` | 결과 폴더. 기본 `${TMPDIR:-/tmp}/sun-seat-device-smoke/<시각>`. 저장소 안이면 거부한다 |
 | `--no-capture` | | 실패한 흐름의 화면 캡처를 남기지 않는다 |
@@ -42,7 +42,7 @@ scripts/device-smoke.sh -s <serial> --flows 2,4          # 일부 흐름만
 
 머리 줄 "앱:"에 설치된 앱의 `versionName`·`versionCode`와 빌드 종류(debug/release, 패키지의 `DEBUGGABLE` 표시로 판단)를 적는다.
 
-자체 테스트: `bash scripts/device-smoke-test.sh`. 가짜 adb로 인자 해석, 설치 실패 안내, 버전 확인, 머리 줄을 본다. 기기는 쓰지 않고 CI(`release-version` job)가 매번 돌린다. 스크립트를 고치면 함께 고친다.
+자체 테스트: `bash scripts/device-smoke-test.sh`. 가짜 adb로 인자 해석, 설치 실패 안내, 버전·빌드 종류 확인, 설정 복원, 머리 줄을 본다. 기기는 쓰지 않고 CI(`release-version` job)가 매번 돌린다. 스크립트를 고치면 함께 고친다.
 
 ### 공용 기기 잠금
 
@@ -67,7 +67,7 @@ scripts/device-smoke.sh -s <serial> --apk <바깥 폴더>/sun-seat-vX.Y.Z-rc.N.a
 - 실기기에서 돌린다. 에뮬레이터 결과는 교차 확인으로만 적는다.
 - 서명: debug 빌드와 release 빌드는 서명이 달라 서로 덮어 설치되지 않는다(`INSTALL_FAILED_UPDATE_INCOMPATIBLE`). 스크립트는 앱을 지우지 않고 종료 코드 3으로 끝낸다. 기기에 debug 빌드가 있으면 지워도 되는지(저장한 설정·장소가 사라진다) 확인한 뒤 직접 지운다. 앞 정식판이나 앞 시험판이 깔려 있으면 덮어 설치된다.
 - 점검 뒤 같은 기기에서 다시 debug 빌드 PR 점검을 하려면 release 앱을 지워야 한다. 지울 수 없는 기기면 release 점검용 기기를 따로 둔다.
-- release 빌드는 지도 카메라 debug 로그(`SunSeatMapCamera`)를 남기지 않는다. 흐름 3의 지도 발자국 비교는 건너뛰고(나머지 판정은 같다) 표식 위치는 눈으로 본다.
+- release 빌드는 지도 카메라 debug 로그(`SunSeatMapCamera`)를 남기지 않는다. 스크립트는 지금 떠 있는 앱 프로세스의 로그만 읽으므로 앞 debug 실행의 줄이 버퍼에 남아 있어도 섞이지 않는다. 흐름 3의 지도 발자국 비교는 건너뛰고(나머지 판정은 같다) 표식 위치는 눈으로 본다.
 - 결과는 릴리스 이슈에 댓글로 남긴다. 형식은 AGENTS.md "점검 결과 기록". `[PASS]`/`[FAIL]`/`[SKIP]` 줄과 요약만 붙이고 기기 시리얼·로컬 경로는 뺀다.
 
 ## 흐름과 판정
