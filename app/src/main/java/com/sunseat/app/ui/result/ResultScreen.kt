@@ -312,7 +312,8 @@ private fun ResultContent(
                         )
                     }
                 }
-                SimulationEntryRow(onClick = actions.onSimulation)
+                // 위 선택지 묶음(피하기/받기)의 한 항목으로 읽히지 않게 묶음 사이를 Spacing.xl로 벌린다(#226 디자인 리뷰).
+                SimulationEntryRow(onClick = actions.onSimulation, modifier = Modifier.padding(top = Spacing.xl - Spacing.m))
             }
         }
         if (result.glare.isNotEmpty()) {
@@ -451,14 +452,14 @@ private fun ExposureTile(exposure: Exposure, duration: String, label: String, mo
  * docs/DESIGN.md 4.3, 12.4
  */
 @Composable
-private fun SimulationEntryRow(onClick: () -> Unit) {
+private fun SimulationEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = SunSeatTheme.scheme
     Surface(
         onClick = onClick,
         shape = CapsuleShape,
         color = scheme.primaryContainer,
         contentColor = scheme.onPrimaryContainer,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = Spacing.touch)
             .testTag("result_simulation_entry")
