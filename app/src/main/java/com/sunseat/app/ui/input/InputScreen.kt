@@ -84,6 +84,9 @@ data class InputActions(
     val onPickCameraIdle: (com.sunseat.app.domain.LatLng) -> Unit = {},
     val retryPickAddress: () -> Unit = {},
     val onPickMapUnavailable: () -> Unit = {},
+    /** 새 버전 안내(#219): 그 버전의 릴리스 페이지 열기, 그 버전 건너뛰기. */
+    val openRelease: (String) -> Unit = {},
+    val skipRelease: (String) -> Unit = {},
 )
 
 
@@ -97,8 +100,11 @@ fun InputScreen(
     actions: InputActions,
     modifier: Modifier = Modifier,
     now: java.time.LocalDateTime = java.time.LocalDateTime.now(),
+    /** 알릴 새 버전(#219, UPD-05). 없으면 null. */
+    updateVersion: String? = null,
 ) {
     val scheme = SunSeatTheme.scheme
+    var showUpdate by rememberSaveable { mutableStateOf(false) }
     val density = LocalDensity.current
     var showTime by rememberSaveable { mutableStateOf(false) }
     var boxTop by remember { mutableStateOf(0.dp) }
@@ -154,6 +160,7 @@ fun InputScreen(
                         if (headerScroll.canScrollForward) HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = scheme.outlineVariant)
                     }
                 }
+                if (updateVersion != null) com.sunseat.app.ui.update.UpdateNotice(updateVersion, onClick = { showUpdate = true })
                 if (state.locationMessageRes != null) LocationNotice(state, actions)
                 if (state.sameEndpoints) Surface(color = scheme.surface, shape = MaterialTheme.shapes.large, border = androidx.compose.foundation.BorderStroke(Sizes.hairline, scheme.outlineVariant)) {
                     Text(stringResource(R.string.input_same_endpoints), Modifier.fillMaxWidth().padding(Spacing.l), style = MaterialTheme.typography.bodyMedium, color = scheme.error)
@@ -169,6 +176,12 @@ fun InputScreen(
             else if (state.search != null) PlaceSearchScreen(state.search, actions, favorites = state.favorites, noticeRes = state.favoriteMessageRes ?: state.recentMessageRes, recent = state.recent, showRecent = true, near = state.origin?.takeIf { it.isCurrentLocation }?.place?.location)
         }
     }
+    if (showUpdate && updateVersion != null) com.sunseat.app.ui.update.UpdateDialog(
+        updateVersion,
+        onOpen = { showUpdate = false; actions.openRelease(updateVersion) },
+        onDismiss = { showUpdate = false },
+        onSkip = { showUpdate = false; actions.skipRelease(updateVersion) },
+    )
     if (showTime) TimeSheet(state.departure, state.mode, onDismiss = { showTime = false }, onApply = actions.setSchedule, now = now)
 }
 
