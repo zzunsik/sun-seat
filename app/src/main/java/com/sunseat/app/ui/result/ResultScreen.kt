@@ -49,6 +49,7 @@ import com.sunseat.app.ui.icons.SunSeatIcons
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import com.sunseat.app.ui.text.word
 import com.sunseat.app.ui.text.label
@@ -189,19 +190,67 @@ fun ResultScreen(
                         .fillMaxWidth()
                         .overlay("result_actions_capsule") { top, _ -> bottomCapsuleTop = top },
                 ) {
-                    Row(Modifier.padding(Spacing.s), horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
-                        QuietButton(onClick = actions.onRestart, modifier = Modifier.weight(1f).testTag("result_restart_button")) {
-                            Icon(painterResource(R.drawable.ic_ms_refresh), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
-                            Spacer(Modifier.size(Spacing.s))
-                            Text(stringResource(R.string.result_restart), style = MaterialTheme.typography.labelLarge)
-                        }
-                        PrimaryButton(onClick = actions.onShare, modifier = Modifier.weight(1f).testTag("result_share_button")) {
-                            Icon(painterResource(R.drawable.ic_ms_share), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
-                            Spacer(Modifier.size(Spacing.s))
-                            Text(stringResource(R.string.result_share), style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
+                    // #231: 버튼 글자는 한 줄로 두고, 두 버튼이 반씩 나란히 들어가지 않으면 위아래로 쌓는다(DESIGN 4.4).
+                    ActionPair(
+                        first = {
+                            QuietButton(onClick = actions.onRestart, modifier = Modifier.testTag("result_restart_button")) {
+                                Icon(painterResource(R.drawable.ic_ms_refresh), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
+                                Spacer(Modifier.size(Spacing.s))
+                                Text(stringResource(R.string.result_restart), style = MaterialTheme.typography.labelLarge, softWrap = false)
+                            }
+                        },
+                        second = {
+                            PrimaryButton(onClick = actions.onShare, modifier = Modifier.testTag("result_share_button")) {
+                                Icon(painterResource(R.drawable.ic_ms_share), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
+                                Spacer(Modifier.size(Spacing.s))
+                                Text(stringResource(R.string.result_share), style = MaterialTheme.typography.labelLarge, softWrap = false)
+                            }
+                        },
+                    )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * 두 행동을 같은 폭으로 나란히 둔다. 어느 한쪽이 반 폭에 한 줄로 들어가지 않으면 위아래에 쌓는다.
+ * 판단은 실제 측정 폭과 버튼의 한 줄 폭(글자 크기 반영)으로 한다(DESIGN 4.4 재배치 우선).
+ * 쌓으면 감싸는 캡슐이 높아져 모서리 곡선이 커지므로, 버튼을 좌우로 (캡슐 높이 − 버튼 높이)/2만큼 들여
+ * 버튼 모서리와 캡슐 곡선 사이에도 [padding]만큼 여백이 남게 한다.
+ */
+@Composable
+private fun ActionPair(first: @Composable () -> Unit, second: @Composable () -> Unit, modifier: Modifier = Modifier,
+    padding: Dp = Spacing.s, gap: Dp = Spacing.s) {
+    androidx.compose.ui.layout.Layout(contents = listOf(first, second), modifier = modifier) { (firsts, seconds), constraints ->
+        val width = constraints.maxWidth
+        val padPx = padding.roundToPx()
+        val gapPx = gap.roundToPx()
+        val a = firsts.first()
+        val b = seconds.first()
+        val inner = (width - 2 * padPx).coerceAtLeast(0)
+        val half = ((inner - gapPx) / 2).coerceAtLeast(0)
+        val sideBySide = a.maxIntrinsicWidth(Constraints.Infinity) <= half && b.maxIntrinsicWidth(Constraints.Infinity) <= half
+        if (sideBySide) {
+            val each = Constraints(minWidth = half, maxWidth = half)
+            val pa = a.measure(each)
+            val pb = b.measure(each)
+            val rowHeight = maxOf(pa.height, pb.height)
+            layout(width, rowHeight + 2 * padPx) {
+                pa.placeRelative(padPx, padPx + (rowHeight - pa.height) / 2)
+                pb.placeRelative(width - padPx - half, padPx + (rowHeight - pb.height) / 2)
+            }
+        } else {
+            val buttonHeight = maxOf(a.minIntrinsicHeight(inner), b.minIntrinsicHeight(inner))
+            val total = 2 * buttonHeight + gapPx + 2 * padPx
+            val inset = maxOf(padPx, (total - buttonHeight) / 2).coerceAtMost(width / 4)
+            val stackWidth = (width - 2 * inset).coerceAtLeast(0)
+            val full = Constraints(minWidth = stackWidth, maxWidth = stackWidth)
+            val pa = a.measure(full)
+            val pb = b.measure(full)
+            layout(width, padPx + pa.height + gapPx + pb.height + padPx) {
+                pa.placeRelative(inset, padPx)
+                pb.placeRelative(inset, padPx + pa.height + gapPx)
             }
         }
     }
