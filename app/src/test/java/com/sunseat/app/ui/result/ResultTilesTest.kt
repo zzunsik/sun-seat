@@ -15,6 +15,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.sunseat.app.domain.SunGoal
@@ -22,6 +25,7 @@ import com.sunseat.app.ui.map.LocalMapRenderer
 import com.sunseat.app.ui.map.MapRenderer
 import com.sunseat.app.ui.theme.SunSeatTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -78,6 +82,34 @@ class ResultTilesTest {
 
     @Config(qualifiers = "w320dp-h844dp-xxhdpi")
     @Test fun smallLargeDark() = smallLarge(true)
+
+    // #231: 320dp·1.5배에서 하단 캡슐 버튼 글자가 "다시 찾/기", "공유하/기"처럼 단어 중간에서 꺾였다(DESIGN 4.4).
+    @Config(qualifiers = "w320dp-h844dp-xxhdpi")
+    @Test fun smallLargeCapsuleButtonsKeepWholeLabels() = capsuleButtonsKeepWholeLabels(1.5f)
+
+    // 쌓은 버튼을 캡슐 곡선만큼 들여도 더 큰 글자에서 라벨이 잘리지 않는다.
+    @Config(qualifiers = "w320dp-h844dp-xxhdpi")
+    @Test fun smallHugeCapsuleButtonsKeepWholeLabels() = capsuleButtonsKeepWholeLabels(2f)
+
+    private fun capsuleButtonsKeepWholeLabels(fontScale: Float) {
+        render(fontScale = fontScale)
+        val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
+        listOf("result_restart_button" to "다시 찾기", "result_share_button" to "공유하기").forEach { (tag, label) ->
+            val button = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            assertTrue("touch height: $label", button.height / density >= 48f)
+            val text = compose.onNodeWithText(label, useUnmergedTree = true)
+            val bounds = text.fetchSemanticsNode().boundsInRoot
+            assertTrue("label inside button: $label", bounds.left >= button.left && bounds.right <= button.right)
+            val layouts = mutableListOf<TextLayoutResult>()
+            text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertTrue("text layout: $label", layouts.isNotEmpty())
+            layouts.forEach { layout ->
+                assertEquals("one whole line: $label", 1, layout.lineCount)
+                assertFalse("no ellipsis: $label", layout.isLineEllipsized(0))
+                assertTrue("full width: $label", layout.getLineLeft(0) >= 0f && layout.getLineRight(0) <= layout.size.width)
+            }
+        }
+    }
 
     @Test fun nightLightHasNoDurationTiles() {
         compose.enableAccessibilityChecks()
