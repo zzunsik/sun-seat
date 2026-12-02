@@ -13,6 +13,7 @@ import com.sunseat.app.data.recent.DataStoreRecentPlacesRepository
 import com.sunseat.app.data.recent.RecentPlacesRepository
 import com.sunseat.app.data.settings.Settings
 import com.sunseat.app.data.settings.SettingsRepository
+import com.sunseat.app.data.update.ReleaseRepository
 import com.sunseat.app.location.LocationProvider
 import com.sunseat.app.location.LocationResult
 import java.io.File
@@ -96,6 +97,9 @@ class FlowTestGraph(
     override val settings: InMemorySettings = InMemorySettings(),
     now: Instant = Instant.parse("2026-11-17T01:00:00Z"),
     override val locationProvider: LocationProvider = LocationProvider { LocationResult.Unavailable },
+    /** 최신 릴리스(#219). 기본은 네트워크 없음(null)이라 실제 GitHub에 접속하지 않는다. */
+    override val releases: ReleaseRepository = ReleaseRepository { null },
+    override val installedVersionName: String = "0.1.0",
 ) : AppGraph(app), AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private fun store(name: String) = PreferenceDataStoreFactory.create(

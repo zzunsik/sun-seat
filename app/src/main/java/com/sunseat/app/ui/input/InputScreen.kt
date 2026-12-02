@@ -84,6 +84,9 @@ data class InputActions(
     val onPickCameraIdle: (com.sunseat.app.domain.LatLng) -> Unit = {},
     val retryPickAddress: () -> Unit = {},
     val onPickMapUnavailable: () -> Unit = {},
+    /** 새 버전 안내(#219): 그 버전의 릴리스 페이지 열기, 그 버전 건너뛰기. */
+    val openRelease: (String) -> Unit = {},
+    val skipRelease: (String) -> Unit = {},
 )
 
 
@@ -97,8 +100,11 @@ fun InputScreen(
     actions: InputActions,
     modifier: Modifier = Modifier,
     now: java.time.LocalDateTime = java.time.LocalDateTime.now(),
+    /** 알릴 새 버전(#219, UPD-05). 없으면 null. */
+    updateVersion: String? = null,
 ) {
     val scheme = SunSeatTheme.scheme
+    var showUpdate by rememberSaveable { mutableStateOf(false) }
     val density = LocalDensity.current
     var showTime by rememberSaveable { mutableStateOf(false) }
     var boxTop by remember { mutableStateOf(0.dp) }
@@ -154,6 +160,10 @@ fun InputScreen(
                         if (headerScroll.canScrollForward) HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = scheme.outlineVariant)
                     }
                 }
+                // 새 버전 안내는 가장 낮은 순위다. 지금 할 일을 알리는 안내(위치·같은 장소)가 떠 있으면 그동안 미룬다.
+                // 좁은 화면·큰 글자에서 안내가 쌓여 지도 띠와 현재 위치 버튼을 덮지 않게 한다(DESIGN 4.5).
+                if (updateVersion != null && state.locationMessageRes == null && !state.sameEndpoints)
+                    com.sunseat.app.ui.update.UpdateNotice(updateVersion, onClick = { showUpdate = true })
                 if (state.locationMessageRes != null) LocationNotice(state, actions)
                 if (state.sameEndpoints) Surface(color = scheme.surface, shape = MaterialTheme.shapes.large, border = androidx.compose.foundation.BorderStroke(Sizes.hairline, scheme.outlineVariant)) {
                     Text(stringResource(R.string.input_same_endpoints), Modifier.fillMaxWidth().padding(Spacing.l), style = MaterialTheme.typography.bodyMedium, color = scheme.error)
@@ -169,6 +179,12 @@ fun InputScreen(
             else if (state.search != null) PlaceSearchScreen(state.search, actions, favorites = state.favorites, noticeRes = state.favoriteMessageRes ?: state.recentMessageRes, recent = state.recent, showRecent = true, near = state.origin?.takeIf { it.isCurrentLocation }?.place?.location)
         }
     }
+    if (showUpdate && updateVersion != null) com.sunseat.app.ui.update.UpdateDialog(
+        updateVersion,
+        onOpen = { showUpdate = false; actions.openRelease(updateVersion) },
+        onDismiss = { showUpdate = false },
+        onSkip = { showUpdate = false; actions.skipRelease(updateVersion) },
+    )
     if (showTime) TimeSheet(state.departure, state.mode, onDismiss = { showTime = false }, onApply = actions.setSchedule, now = now)
 }
 
