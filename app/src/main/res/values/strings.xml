@@ -200,7 +200,7 @@
     <string name="settings_min_total">전체 햇빛</string>
     <string name="settings_bench_change">자리 선호 바꾸기</string>
     <string name="settings_info">앱 정보</string>
-    <string name="settings_version">버전 %1$s</string>
+    <string name="settings_version">지금 버전 %1$s</string>
     <string name="settings_source">지도·장소·경로: 카카오</string>
     <string name="settings_licenses">오픈소스 라이선스</string>
     <string name="settings_save_error">설정을 저장하지 못했어요. 다시 선택해 주세요.</string>
@@ -413,4 +413,20 @@
     <string name="candidates_no_sun">해 없음</string>
     <string name="candidates_scope_close">닫기</string>
     <string name="candidates_map_selected">지도에 표시 중</string>
+    <!-- 새 버전 확인(#219) -->
+    <string name="update_notice">새 버전 %1$s%2$s 나왔어요</string>
+    <string name="update_dialog_title">새 버전 %1$s</string>
+    <string name="update_dialog_text">브라우저에서 내려받기 페이지를 열어요. 설치 파일을 받아 직접 설치해 주세요.</string>
+    <string name="update_dialog_skip_detail">건너뛰면 다음 버전이 나올 때까지 알리지 않아요.</string>
+    <string name="update_dialog_open">내려받기 페이지 열기</string>
+    <string name="update_dialog_skip">이 버전 건너뛰기</string>
+    <string name="update_dialog_close">닫기</string>
+    <string name="settings_update">앱 업데이트</string>
+    <string name="settings_update_auto">앱을 열 때 확인</string>
+    <string name="settings_on">켬</string>
+    <string name="settings_off">끔</string>
+    <string name="settings_update_check">새 버전 확인</string>
+    <string name="settings_update_checking">확인하는 중이에요</string>
+    <string name="settings_update_latest">최신 버전이에요</string>
+    <string name="settings_update_failed">확인하지 못했어요. 인터넷 연결을 살펴보고 다시 눌러 주세요.</string>
 </resources>
