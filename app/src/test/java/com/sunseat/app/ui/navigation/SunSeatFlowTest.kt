@@ -22,6 +22,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -212,6 +215,31 @@ class SunSeatFlowTest {
         compose.onNodeWithText(ORIGIN).assertExists()
         compose.onNodeWithText(DESTINATION).assertExists()
         compose.onNodeWithText(text(R.string.candidates_view_seat)).assertDoesNotExist()
+    }
+
+    /** #226: 결과의 햇빛 따라가기 진입 행을 실제 터치로 누르면 햇빛 따라가기로 가고, 뒤로 오면 진입 행이 그대로 있다. */
+    @Test fun resultSimulationEntryRowTouchOpensSimulationAndBackReturns() {
+        launch()
+        enterTrip()
+        waitForText("30분")
+        compose.onNode(hasClickAction() and hasText("30분")).tap()
+        clickText(text(R.string.candidates_view_seat))
+        waitForText(text(R.string.result_legs))
+        val entry = compose.onNodeWithTag("result_simulation_entry")
+        entry.performScrollTo()
+        compose.mainClock.autoAdvance = false
+        entry.performTouchInput { click() }
+        compose.waitUntil(10_000) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodesWithContentDescription(text(R.string.simulation_pause)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(hasClickAction() and hasContentDescription(text(R.string.simulation_pause))).performSemanticsAction(SemanticsActions.OnClick)
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithTag("result_simulation_entry").assertDoesNotExist()
+        back()
+        waitForText(text(R.string.result_legs))
+        compose.onNodeWithTag("result_simulation_entry").assertExists()
     }
 
     @Test fun repeatedSelectedCardAlwaysPreviewsUntilExplicitSeatAction() {
