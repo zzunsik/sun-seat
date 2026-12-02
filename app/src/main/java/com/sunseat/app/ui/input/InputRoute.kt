@@ -10,6 +10,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.launch
 import com.sunseat.app.AppGraph
 import com.sunseat.app.domain.TripRequest
 import com.sunseat.app.location.LocationAction
@@ -36,6 +37,11 @@ fun InputRoute(
     val context = LocalContext.current
     val permission = rememberLocationPermissionState(onResult = viewModel::onLocationPermission)
     val unnamed = androidx.compose.ui.res.stringResource(com.sunseat.app.R.string.map_pick_unnamed)
+    // 새 버전 안내(#219, UPD-05): 마지막 확인에서 읽은 최신 버전이 설치된 것보다 높고 건너뛰지 않았으면 보인다.
+    val appSettings by graph.settings.settings.collectAsStateWithLifecycle()
+    val updateVersion = com.sunseat.app.domain.update.availableUpdate(graph.installedVersionName, appSettings.latestReleaseVersion, appSettings.skippedReleaseVersion)?.name
+    val openRelease = com.sunseat.app.ui.update.rememberReleasePageOpener()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     LaunchedEffect(state.origin, state.destination, state.mode, state.departure, state.goal, state.search, state.locating) {
         viewModel.automaticRequest()?.let(onSubmit)
@@ -48,7 +54,15 @@ fun InputRoute(
         now = java.time.LocalDateTime.now(graph.clock),
         state = state,
         modifier = modifier,
+        updateVersion = updateVersion,
         actions = InputActions(
+            openRelease = openRelease,
+            skipRelease = { version ->
+                scope.launch {
+                    // 저장하지 못하면 안내가 남는다. 다음에 다시 고를 수 있다.
+                    try { graph.settings.update { it.copy(skippedReleaseVersion = version) } } catch (_: java.io.IOException) {}
+                }
+            },
             onSettings = onSettings,
             manageFavorites = onFavorites,
             chooseRecent = viewModel::chooseRecent,

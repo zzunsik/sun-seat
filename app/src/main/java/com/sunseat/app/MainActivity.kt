@@ -49,6 +49,8 @@ fun SunSeatContent(graph: AppGraph, window: Window, modifier: Modifier = Modifie
             isAppearanceLightNavigationBars = !dark
         }
     }
+    // 앱을 열 때 새 버전을 확인한다(#219, UPD-01). 화면을 다시 만들어도 24시간 간격 규칙이 다시 확인하지 않게 막는다.
+    androidx.compose.runtime.LaunchedEffect(graph) { graph.checkForUpdateIfDue() }
     SunSeatTheme(darkTheme = dark) {
         SunSeatNavHost(graph, modifier)
     }
