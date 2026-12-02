@@ -2,14 +2,18 @@ package com.sunseat.app.data.settings
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.sunseat.app.domain.BenchPreference
 import com.sunseat.app.domain.SunGoal
 import com.sunseat.app.domain.TravelMode
 import java.io.IOException
+import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,6 +50,10 @@ class DataStoreSettingsRepository(private val store: DataStore<Preferences>, sco
             prefs[GOAL] = next.goal.name
             prefs[MODE] = next.mode.name
             prefs[BENCH] = next.benchPreference.name
+            prefs[UPDATE_CHECK] = next.updateCheckEnabled
+            prefs.putOrRemove(UPDATE_CHECKED_AT, next.updateCheckedAt?.toEpochMilli())
+            prefs.putOrRemove(LATEST_RELEASE, next.latestReleaseVersion)
+            prefs.putOrRemove(SKIPPED_RELEASE, next.skippedReleaseVersion)
         }
     }
     private fun decode(prefs: Preferences) = Settings(
@@ -53,11 +61,22 @@ class DataStoreSettingsRepository(private val store: DataStore<Preferences>, sco
         goal = SunGoal.entries.firstOrNull { it.name == prefs[GOAL] } ?: Settings.DEFAULT.goal,
         mode = TravelMode.entries.firstOrNull { it.name == prefs[MODE] } ?: Settings.DEFAULT.mode,
         benchPreference = BenchPreference.entries.firstOrNull { it.name == prefs[BENCH] } ?: Settings.DEFAULT.benchPreference,
+        updateCheckEnabled = prefs[UPDATE_CHECK] ?: Settings.DEFAULT.updateCheckEnabled,
+        updateCheckedAt = prefs[UPDATE_CHECKED_AT]?.let(Instant::ofEpochMilli),
+        latestReleaseVersion = prefs[LATEST_RELEASE],
+        skippedReleaseVersion = prefs[SKIPPED_RELEASE],
     )
+    private fun <T> MutablePreferences.putOrRemove(key: Preferences.Key<T>, value: T?) {
+        if (value == null) remove(key) else this[key] = value
+    }
     companion object {
         private val THEME = stringPreferencesKey("theme")
         private val GOAL = stringPreferencesKey("goal")
         private val MODE = stringPreferencesKey("mode")
         private val BENCH = stringPreferencesKey("bench_preference")
+        private val UPDATE_CHECK = booleanPreferencesKey("update_check_enabled")
+        private val UPDATE_CHECKED_AT = longPreferencesKey("update_checked_at")
+        private val LATEST_RELEASE = stringPreferencesKey("latest_release_version")
+        private val SKIPPED_RELEASE = stringPreferencesKey("skipped_release_version")
     }
 }
