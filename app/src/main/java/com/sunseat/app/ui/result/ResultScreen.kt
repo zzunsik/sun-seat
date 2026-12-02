@@ -190,12 +190,12 @@ fun ResultScreen(
                         .overlay("result_actions_capsule") { top, _ -> bottomCapsuleTop = top },
                 ) {
                     Row(Modifier.padding(Spacing.s), horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
-                        QuietButton(onClick = actions.onRestart, modifier = Modifier.weight(1f)) {
+                        QuietButton(onClick = actions.onRestart, modifier = Modifier.weight(1f).testTag("result_restart_button")) {
                             Icon(painterResource(R.drawable.ic_ms_refresh), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
                             Spacer(Modifier.size(Spacing.s))
                             Text(stringResource(R.string.result_restart), style = MaterialTheme.typography.labelLarge)
                         }
-                        PrimaryButton(onClick = actions.onShare, modifier = Modifier.weight(1f)) {
+                        PrimaryButton(onClick = actions.onShare, modifier = Modifier.weight(1f).testTag("result_share_button")) {
                             Icon(painterResource(R.drawable.ic_ms_share), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
                             Spacer(Modifier.size(Spacing.s))
                             Text(stringResource(R.string.result_share), style = MaterialTheme.typography.labelLarge)
