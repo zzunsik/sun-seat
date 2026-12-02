@@ -4,8 +4,8 @@
 #
 # 사용법: scripts/device-smoke.sh [-s <serial>] [--apk <apk>] [--expect-version <이름>] [--flows 1,2,...] [--lock-dir <dir>] [-o <dir>] [--no-capture]
 #   -s <serial>       기기 시리얼(없으면 ANDROID_SERIAL, 둘 다 없으면 연결된 기기가 하나일 때 그 기기)
-#   --apk <apk>       점검 전에 이 APK(debug, 또는 릴리스 전 점검의 시험판 release)를 덮어 설치한다(없으면 설치된 앱을 쓴다)
-#   --expect-version <이름>  릴리스 전 점검용. 설치(--apk) 뒤 앱이 이 versionName의 release 빌드가 아니면 흐름을 돌리지 않고 끝낸다(예: 0.2.0-rc.1)
+#   --apk <apk>       점검 전에 이 APK(debug, 또는 릴리스 전 점검의 로컬 release, scripts/local-release-apk.sh)를 덮어 설치한다(없으면 설치된 앱을 쓴다)
+#   --expect-version <이름>  릴리스 전 점검용. 설치(--apk) 뒤 앱이 이 versionName의 release 빌드가 아니면 흐름을 돌리지 않고 끝낸다(예: 0.2.0)
 #   --flows <목록>    돌릴 흐름 번호(쉼표). 기본 1~8 전체
 #   --lock-dir <dir>  공용 기기 잠금 폴더(SMOKE_LOCK_DIR). 시작할 때 만들고 끝나면 지운다. 이미 있으면 기기를 건드리지 않고 끝낸다
 #   -o <dir>          결과 폴더(SMOKE_OUT). 기본 ${TMPDIR:-/tmp}/sun-seat-device-smoke/<시각>. 저장소 안에 두지 않는다
@@ -41,7 +41,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     -s) serial=${2:-}; shift 2 ;;
     --apk) apk=${2:-}; shift 2 ;;
-    --expect-version) expect_version=${2:-}; [ -n "$expect_version" ] || { echo "--expect-version에 versionName을 준다(예: 0.2.0-rc.1)" >&2; exit 2; }; shift 2 ;;
+    --expect-version) expect_version=${2:-}; [ -n "$expect_version" ] || { echo "--expect-version에 versionName을 준다(예: 0.2.0)" >&2; exit 2; }; shift 2 ;;
     --flows) flows=${2:-}; shift 2 ;;
     --lock-dir) lock_dir=${2:-}; shift 2 ;;
     -o) out=${2:-}; shift 2 ;;
@@ -168,7 +168,7 @@ if [ -n "$expect_version" ] && [ "$app_version" != "$expect_version" ]; then
   exit 3
 fi
 if [ -n "$expect_version" ] && [ "$app_build" != release ]; then
-  echo "설치된 앱이 debug 빌드다. 릴리스 전 점검은 시험판 release APK로 한다(--apk로 준다)" >&2
+  echo "설치된 앱이 debug 빌드다. 릴리스 전 점검은 scripts/local-release-apk.sh로 만든 release APK로 한다(--apk로 준다)" >&2
   exit 3
 fi
 density=$(sh_ wm density | awk -F': ' '/Override/ {o=$2} /Physical/ {p=$2} END {print (o!="" ? o : p)}')

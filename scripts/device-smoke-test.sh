@@ -29,7 +29,7 @@ case "$*" in
   "shell wm density") echo "Physical density: 420" ;;
   "shell dumpsys package com.sunseat.app")
     flags="HAS_CODE ALLOW_BACKUP"; [ "${FAKE_DEBUGGABLE:-0}" = 1 ] && flags="DEBUGGABLE HAS_CODE ALLOW_BACKUP"
-    printf '    versionCode=200 minSdk=26 targetSdk=37\n    versionName=%s\n    flags=[ %s ]\n' "${FAKE_VERSION:-0.2.0-rc.1}" "$flags" ;;
+    printf '    versionCode=200 minSdk=26 targetSdk=37\n    versionName=%s\n    flags=[ %s ]\n' "${FAKE_VERSION:-0.2.0}" "$flags" ;;
   "shell dumpsys activity activities") echo "  topResumedActivity=ActivityRecord{1 u0 com.sunseat.app/.MainActivity t1}" ;;
 esac
 exit 0
@@ -73,19 +73,19 @@ run "서명이 다른 빌드가 깔려 있으면 지우지 않고 안내 후 종
 never_sent "설치 실패 때 앱을 지우지 않는다" "uninstall"
 never_sent "설치 실패 때 흐름 입력을 보내지 않는다" "input tap"
 
-run "설치된 버전이 기대와 다르면 흐름 전에 종료" 3 "기대한 값은 0.2.0-rc.2" -- --apk "$work/app.apk" --expect-version 0.2.0-rc.2
+run "설치된 버전이 기대와 다르면 흐름 전에 종료" 3 "기대한 값은 0.2.1" -- --apk "$work/app.apk" --expect-version 0.2.1
 never_sent "버전이 다르면 앱을 실행하지 않는다" "am start"
 # 가짜 기기의 시작 값은 1이다. 점검용 1.0으로 바꾼 뒤 끝날 때 1로 되돌려야 한다.
 if [ "$(grep -F "settings put system font_scale" "$work/adb.log" | tail -1)" = "-s FAKE01 shell settings put system font_scale 1" ]; then
   echo "ok   버전이 달라 끝나도 글자 크기를 시작 값으로 되돌린다"
 else echo "FAIL 설정 복원: 마지막 font_scale 변경이 시작 값(1)이 아니다"; fails=$((fails + 1)); fi
 
-run "릴리스 전 점검에 debug 빌드가 깔려 있으면 흐름 전에 종료" 3 "debug 빌드다" FAKE_DEBUGGABLE=1 -- --expect-version 0.2.0-rc.1
+run "릴리스 전 점검에 debug 빌드가 깔려 있으면 흐름 전에 종료" 3 "debug 빌드다" FAKE_DEBUGGABLE=1 -- --expect-version 0.2.0
 never_sent "debug 빌드면 앱을 실행하지 않는다" "am start"
 
 # 버전이 맞으면 흐름 단계로 넘어간다. 가짜 adb는 화면 덤프를 주지 않으므로 흐름은 실패(1)하지만 앞 단계 통과와 머리 줄을 본다.
-run "버전이 맞으면 흐름을 시작한다" 1 "" -- --apk "$work/app.apk" --expect-version 0.2.0-rc.1 --flows 8
-if grep -qF "앱: 0.2.0-rc.1 (versionCode 200, release 빌드)" "$work/stdout"; then echo "ok   머리 줄에 release 빌드와 버전을 적는다"
+run "버전이 맞으면 흐름을 시작한다" 1 "" -- --apk "$work/app.apk" --expect-version 0.2.0 --flows 8
+if grep -qF "앱: 0.2.0 (versionCode 200, release 빌드)" "$work/stdout"; then echo "ok   머리 줄에 release 빌드와 버전을 적는다"
 else echo "FAIL 머리 줄: release 빌드 표시 없음"; sed 's/^/    /' "$work/stdout" | head -5; fails=$((fails + 1)); fi
 
 run "debug 빌드 표시" 1 "" FAKE_DEBUGGABLE=1 FAKE_VERSION=0.2.0 -- --flows 8
