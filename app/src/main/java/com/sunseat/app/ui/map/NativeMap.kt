@@ -114,7 +114,7 @@ internal fun NativeMap(state: MapState, modifier: Modifier = Modifier, keyAvaila
     }
     Box(modifier) {
         androidx.compose.runtime.key(session) {
-            AndroidView(factory = { session.view }, modifier = Modifier.fillMaxSize(), update = { if (ready && !failed) { session.destinationReport = { reportDestination(it) }; session.update(state, density.density) } })
+            AndroidView(factory = { session.host }, modifier = Modifier.fillMaxSize(), update = { if (ready && !failed) { session.destinationReport = { reportDestination(it) }; session.update(state, density.density) } })
         }
         if (failed) {
             androidx.compose.runtime.LaunchedEffect(Unit) { report(MapAvailability.ERROR); latest.onUnavailable() }
@@ -170,6 +170,8 @@ private fun LatLng.sdk(): com.kakao.vectormap.LatLng = com.kakao.vectormap.LatLn
 private class MapSession(context: Context, private val ink: Int, private val surface: Int, private val sun: Int, private val metrics: MapMetrics) {
     private val typeface = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, R.font.pretendard_variable) }.getOrNull()
     val view = MapView(context).apply { setFinishManually(true) }
+    /** #227: 지도 위에서 시작한 끌기·확대를 부모 스크롤(자리 결과)이 가로채지 않게 지도 뷰를 감싼다. */
+    val host = MapGestureHost(context).apply { addView(view, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT)) }
     var map: KakaoMap? = null
     var closed = false
         private set

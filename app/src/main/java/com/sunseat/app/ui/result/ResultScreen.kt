@@ -41,7 +41,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
@@ -49,6 +51,7 @@ import com.sunseat.app.ui.icons.SunSeatIcons
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import com.sunseat.app.ui.text.word
 import com.sunseat.app.ui.text.label
@@ -81,6 +84,7 @@ import com.sunseat.app.ui.components.SunLoader
 import com.sunseat.app.ui.components.SunSpan
 import com.sunseat.app.ui.components.Tick
 import com.sunseat.app.ui.formatDuration
+import com.sunseat.app.ui.theme.CapsuleShape
 import com.sunseat.app.ui.theme.Motion
 import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.Spacing
@@ -189,19 +193,70 @@ fun ResultScreen(
                         .fillMaxWidth()
                         .overlay("result_actions_capsule") { top, _ -> bottomCapsuleTop = top },
                 ) {
-                    Row(Modifier.padding(Spacing.s), horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
-                        QuietButton(onClick = actions.onRestart, modifier = Modifier.weight(1f)) {
-                            Icon(painterResource(R.drawable.ic_ms_refresh), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
-                            Spacer(Modifier.size(Spacing.s))
-                            Text(stringResource(R.string.result_restart), style = MaterialTheme.typography.labelLarge)
-                        }
-                        PrimaryButton(onClick = actions.onShare, modifier = Modifier.weight(1f)) {
-                            Icon(painterResource(R.drawable.ic_ms_share), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
-                            Spacer(Modifier.size(Spacing.s))
-                            Text(stringResource(R.string.result_share), style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
+                    // #231: 버튼 글자는 한 줄로 두고, 두 버튼이 반씩 나란히 들어가지 않으면 위아래로 쌓는다(DESIGN 4.4).
+                    ActionPair(
+                        first = {
+                            QuietButton(onClick = actions.onRestart, modifier = Modifier.testTag("result_restart_button")) {
+                                Icon(painterResource(R.drawable.ic_ms_refresh), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
+                                Spacer(Modifier.size(Spacing.s))
+                                Text(stringResource(R.string.result_restart), style = MaterialTheme.typography.labelLarge, softWrap = false)
+                            }
+                        },
+                        second = {
+                            PrimaryButton(onClick = actions.onShare, modifier = Modifier.testTag("result_share_button")) {
+                                Icon(painterResource(R.drawable.ic_ms_share), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
+                                Spacer(Modifier.size(Spacing.s))
+                                Text(stringResource(R.string.result_share), style = MaterialTheme.typography.labelLarge, softWrap = false)
+                            }
+                        },
+                    )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * 두 행동을 같은 폭으로 나란히 둔다. 어느 한쪽이 반 폭에 한 줄로 들어가지 않으면 위아래에 쌓는다.
+ * 판단은 실제 측정 폭과 버튼의 한 줄 폭(글자 크기 반영)으로 한다(DESIGN 4.4 재배치 우선).
+ * 쌓으면 감싸는 캡슐이 높아져 모서리 곡선이 커지므로, 버튼을 좌우로 (캡슐 높이 − 버튼 높이)/2만큼 들여
+ * 버튼 모서리와 캡슐 곡선 사이에도 [padding]만큼 여백이 남게 한다.
+ */
+@Composable
+private fun ActionPair(first: @Composable () -> Unit, second: @Composable () -> Unit, modifier: Modifier = Modifier,
+    padding: Dp = Spacing.s, gap: Dp = Spacing.s) {
+    androidx.compose.ui.layout.Layout(contents = listOf(first, second), modifier = modifier) { (firsts, seconds), constraints ->
+        val width = constraints.maxWidth
+        val padPx = padding.roundToPx()
+        val gapPx = gap.roundToPx()
+        val a = firsts.first()
+        val b = seconds.first()
+        val inner = (width - 2 * padPx).coerceAtLeast(0)
+        val half = ((inner - gapPx) / 2).coerceAtLeast(0)
+        val sideBySide = a.maxIntrinsicWidth(Constraints.Infinity) <= half && b.maxIntrinsicWidth(Constraints.Infinity) <= half
+        if (sideBySide) {
+            val each = Constraints(minWidth = half, maxWidth = half)
+            val pa = a.measure(each)
+            val pb = b.measure(each)
+            val rowHeight = maxOf(pa.height, pb.height)
+            layout(width, rowHeight + 2 * padPx) {
+                pa.placeRelative(padPx, padPx + (rowHeight - pa.height) / 2)
+                pb.placeRelative(width - padPx - half, padPx + (rowHeight - pb.height) / 2)
+            }
+        } else {
+            val buttonHeight = maxOf(a.minIntrinsicHeight(inner), b.minIntrinsicHeight(inner))
+            val total = 2 * buttonHeight + gapPx + 2 * padPx
+            val curveInset = maxOf(padPx, (total - buttonHeight) / 2).coerceAtMost(width / 4)
+            // 들인 폭에 한 줄 라벨이 들어가지 않을 만큼 글자가 크면 들이지 않고 안쪽 여백만 둔다(잘림 방지).
+            val labelWidth = maxOf(a.maxIntrinsicWidth(Constraints.Infinity), b.maxIntrinsicWidth(Constraints.Infinity))
+            val inset = if (labelWidth <= width - 2 * curveInset) curveInset else padPx
+            val stackWidth = (width - 2 * inset).coerceAtLeast(0)
+            val full = Constraints(minWidth = stackWidth, maxWidth = stackWidth)
+            val pa = a.measure(full)
+            val pb = b.measure(full)
+            layout(width, padPx + pa.height + gapPx + pb.height + padPx) {
+                pa.placeRelative(inset, padPx)
+                pb.placeRelative(inset, padPx + pa.height + gapPx)
             }
         }
     }
@@ -309,7 +364,8 @@ private fun ResultContent(
                         )
                     }
                 }
-                QuietButton(onClick = actions.onSimulation) { Text(stringResource(R.string.simulation_title)) }
+                // 위 선택지 묶음(피하기/받기)의 한 항목으로 읽히지 않게 묶음 사이를 Spacing.xl로 벌린다(#226 디자인 리뷰).
+                SimulationEntryRow(onClick = actions.onSimulation, modifier = Modifier.padding(top = Spacing.xl - Spacing.m))
             }
         }
         if (result.glare.isNotEmpty()) {
@@ -438,6 +494,40 @@ private fun ExposureTile(exposure: Exposure, duration: String, label: String, mo
                 Icon(if (shade) SunSeatIcons.Shade else SunSeatIcons.Sun, contentDescription = null, modifier = Modifier.size(Sizes.iconSmall))
                 Text(label, style = MaterialTheme.typography.labelMedium)
             }
+        }
+    }
+}
+
+/**
+ * 햇빛 따라가기 진입 행(#226). 보조 행동 단계의 선택 톤 면 캡슐을 가로 전체로 편다.
+ * 행 전체가 누름 대상 하나이고 낭독은 제목과 보조 문구를 함께 읽는다. 큰 글자에서는 줄바꿈한다.
+ * docs/DESIGN.md 4.3, 12.4
+ */
+@Composable
+private fun SimulationEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val scheme = SunSeatTheme.scheme
+    Surface(
+        onClick = onClick,
+        shape = CapsuleShape,
+        color = scheme.primaryContainer,
+        contentColor = scheme.onPrimaryContainer,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = Spacing.touch)
+            .testTag("result_simulation_entry")
+            .semantics { role = Role.Button },
+    ) {
+        Row(
+            Modifier.padding(horizontal = Spacing.l, vertical = Spacing.m),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+        ) {
+            Icon(painterResource(R.drawable.ic_ms_play_arrow), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.simulation_title), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.result_simulation_entry_detail), style = MaterialTheme.typography.bodySmall)
+            }
+            Icon(painterResource(R.drawable.ic_ms_chevron_right), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
         }
     }
 }

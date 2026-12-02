@@ -418,9 +418,10 @@ if want 6 || want 7; then
       card=$(pick_card); tap "$(by_id candidate_time_$card)"
       if wait_id preview_seat 8; then
         tap "$(by_id preview_seat)"
-        if wait_text '^햇빛 따라가기$' 15; then
+        # 결과의 햇빛 따라가기 진입 행(#226): 제목·보조 문구가 한 노드로 묶여 글자 대신 id로 찾는다.
+        if wait_id result_simulation_entry 15; then
           set_setting font_scale 1.5; sleep 3
-          wait_text '^햇빛 따라가기$' 10 && tap "$(by_text '^햇빛 따라가기$')" && wait_id simulation_info_card 20 && sim_ok=1
+          wait_id result_simulation_entry 10 && tap "$(by_id result_simulation_entry)" && wait_id simulation_info_card 20 && sim_ok=1
         fi
       fi
     fi
