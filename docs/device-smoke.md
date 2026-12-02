@@ -1,19 +1,20 @@
 # 실기기 기본 점검 스크립트 (#169)
 
-`scripts/device-smoke.sh`는 연결된 Android 기기에서 debug 빌드를 실제 터치로 조작하고, `uiautomator dump`로 읽은 화면 노드의 위치로 주요 흐름과 전환을 통과/실패로 판정한다. Robolectric 테스트가 재현하지 못한 끌기→누르기, 시트 올렸다 내리기, 미리보기 닫기, 회전, 큰 글자를 매번 같은 방법으로 확인하려고 만들었다(`docs/bug-analysis-2026-11.md` 5.2).
+`scripts/device-smoke.sh`는 연결된 Android 기기에서 debug 빌드(릴리스 전에는 로컬 release 빌드)를 실제 터치로 조작하고, `uiautomator dump`로 읽은 화면 노드의 위치로 주요 흐름과 전환을 통과/실패로 판정한다. Robolectric 테스트가 재현하지 못한 끌기→누르기, 시트 올렸다 내리기, 미리보기 닫기, 회전, 큰 글자를 매번 같은 방법으로 확인하려고 만들었다(`docs/bug-analysis-2026-11.md` 5.2).
 
 - 실기기가 기본이다. Android 에뮬레이터는 선택적 교차 확인이다(아래 "에뮬레이터").
 - 로컬 전용이다. CI에서 기기를 돌리지 않는다.
-- 앱 기능은 바꾸지 않는다. debug 빌드만 Compose 테스트 태그를 리소스 ID로 내보낸다(`MainActivity`의 `testTagsAsResourceId`). release 빌드에는 영향이 없다.
+- 앱 기능은 바꾸지 않는다. 스크립트는 Compose 테스트 태그를 리소스 ID로 찾는다(`MainActivity`의 `testTagsAsResourceId`). 릴리스 전 점검을 위해 release 빌드도 태그를 내보낸다(#225). 태그는 접근성 노드의 리소스 이름으로만 나가고 화면·동작은 같다.
 
 ## 언제 돌리나
 
 - 지도 카메라·표식, 시트·제스처, 회전, 시스템 바에 닿는 PR: auto-merge 전에, 마지막으로 `develop`을 합친 최종 커밋의 debug 빌드로 해당 흐름을 실기기에서 돌리고 결과를 PR에 적는다.
 - 그 밖의 화면 PR: 전체 흐름 결과를 적거나, 못 돌렸으면 "실기기 미검증"과 사유를 적는다.
+- 릴리스 전: 로컬 release 빌드(`scripts/local-release-apk.sh`)로 전체 흐름을 돌리고 결과를 릴리스 이슈에 적는다(아래 "릴리스 전 점검", AGENTS.md "릴리스 순서" 2단계).
 
 ## 준비
 
-- bash(Linux·macOS, Windows는 Git Bash), `adb`(PATH, `ADB` 환경 변수, 또는 `ANDROID_HOME`·기본 SDK 위치의 `platform-tools`)
+- bash 4 이상(Linux, macOS는 `brew install bash`, Windows는 Git Bash. macOS 기본 `/bin/bash` 3.2에서는 사용법 오류로 끝난다), `adb`(PATH, `ADB` 환경 변수, 또는 `ANDROID_HOME`·기본 SDK 위치의 `platform-tools`)
 - 기기는 `adb devices`에 `device`로 보여야 한다. 스크립트는 `adb connect`·`disconnect`·`kill-server`를 쓰지 않는다. 연결은 직접 한다.
 - 잠금 화면이 없거나 풀려 있어야 한다. 꺼진 화면은 스크립트가 `KEYCODE_WAKEUP`으로 깨우고, 그래도 잠금 화면이면 아무것도 하지 않고 끝낸다(종료 코드 3).
 - 카카오 키가 들어간 debug APK(`./gradlew assembleDebug`, 키는 `local.properties`). 경로 검색·지도에 실제 카카오 서버를 쓴다.
@@ -29,14 +30,19 @@ scripts/device-smoke.sh -s <serial> --flows 2,4          # 일부 흐름만
 | 인자 | 환경 변수 | 뜻 |
 | --- | --- | --- |
 | `-s <serial>` | `ANDROID_SERIAL` | 기기. 없으면 연결된 기기가 하나일 때 그 기기 |
-| `--apk <apk>` | | 점검 전에 설치할 debug APK. 없으면 설치된 앱을 쓴다 |
-| `--flows <목록>` | | 흐름 번호(쉼표). 기본 `1,2,3,4,5,6,7,8` |
+| `--apk <apk>` | | 점검 전에 덮어 설치할 APK(debug, 또는 릴리스 전 점검용 로컬 release). 없으면 설치된 앱을 쓴다 |
+| `--expect-version <이름>` | | 릴리스 전 점검용. 설치(`--apk`) 뒤 앱이 이 `versionName`의 release 빌드가 아니면 흐름을 돌리지 않고 끝낸다(종료 코드 3). 릴리스할 버전을 준다 |
+| `--flows <목록>` | | 흐름 번호(쉼표, 1~8만). 기본 `1,2,3,4,5,6,7,8`. 빈 값이나 없는 번호는 사용법 오류다 |
 | `--lock-dir <dir>` | `SMOKE_LOCK_DIR` | 공용 기기 잠금 폴더(아래) |
 | `-o <dir>` | `SMOKE_OUT` | 결과 폴더. 기본 `${TMPDIR:-/tmp}/sun-seat-device-smoke/<시각>`. 저장소 안이면 거부한다 |
 | `--no-capture` | | 실패한 흐름의 화면 캡처를 남기지 않는다 |
 | | `SMOKE_FORCE_3D=1` | 에뮬레이터에서도 흐름 6·7을 돌린다 |
 
-종료 코드: 0 모두 통과(건너뜀 포함), 1 실패한 흐름 있음, 2 사용법 오류, 3 기기를 쓸 수 없음(잠금 사용 중·연결 없음·잠금 화면·앱 없음)., 4 입력하려는데 다른 앱이 앞에 있어 멈춤(공용 기기: 누름·끌기·글자·키 입력마다 앞 앱을 확인한다).
+종료 코드: 0 모두 통과(건너뜀 포함), 1 실패한 흐름 있음, 2 사용법 오류, 3 기기를 쓸 수 없음(잠금 사용 중·연결 없음·잠금 화면·앱 없음·설치 실패·앱 버전 다름), 4 입력하려는데 다른 앱이 앞에 있어 멈춤(공용 기기: 누름·끌기·글자·키 입력마다 앞 앱을 확인한다).
+
+머리 줄 "앱:"에 설치된 앱의 `versionName`·`versionCode`와 빌드 종류(debug/release, 패키지의 `DEBUGGABLE` 표시로 판단)를 적는다.
+
+자체 테스트: `bash scripts/device-smoke-test.sh`. 가짜 adb로 인자 해석, 설치 실패 안내, 버전·빌드 종류 확인, 설정 복원, 머리 줄을 본다. 기기는 쓰지 않고 CI(`release-version` job)가 매번 돌린다. 스크립트를 고치면 함께 고친다.
 
 ### 공용 기기 잠금
 
@@ -47,6 +53,23 @@ scripts/device-smoke.sh -s <serial> --flows 2,4          # 일부 흐름만
 - 글자 크기 `settings system font_scale`(흐름 6에서 1.5), 회전 `accelerometer_rotation`·`user_rotation`(점검 중 자동 회전을 끄고 세로로 고정, 흐름 5에서 가로).
 - 시작할 때 값을 읽어 두고, 끝날 때(실패·Ctrl+C 포함) 그 값으로 되돌린다. 마지막 줄 "설정 복원"에 복원 뒤 값과 시작 값을 함께 출력한다.
 - 앱은 시작할 때마다 강제 종료 후 다시 연다. 앱의 최근 장소에 서울역·강남역과 흐름 8에서 고른 강남역 근처 위치가 남는다.
+
+## 릴리스 전 점검 (#225)
+
+릴리스 PR 전에 버전 올림이 들어간 `develop`에서 로컬 release 빌드를 만들어 전체 흐름을 돌린다(AGENTS.md "릴리스 순서" 2단계).
+
+```bash
+scripts/local-release-apk.sh   # assembleRelease + 개발용 키 서명 → app/build/outputs/apk/release/sun-seat-local-release.apk
+scripts/device-smoke.sh -s <serial> --apk app/build/outputs/apk/release/sun-seat-local-release.apk --expect-version X.Y.Z
+```
+
+- release 빌드라 `BuildConfig.DEBUG` 분기·운영 게이트웨이 주소(`SUNSEAT_API_BASE_URL_RELEASE`)·코드 축소 설정이 배포판과 같다. 서명만 개발용 키(`~/.android/debug.keystore`)다. 배포용 키는 개발 PC에 두지 않는다.
+- 개발용 키로 서명하므로 기기의 debug 빌드 위에 덮어 설치되고(앱 데이터 유지), 점검 뒤 debug 빌드도 다시 덮어 설치된다. 카카오 콘솔에 등록된 debug 키 해시로 지도가 뜬다.
+- 이 APK로 볼 수 없는 것: 배포용 서명에서만 드러나는 문제(카카오 release 키 해시 등), 이번 릴리스에서 바뀐 게이트웨이(운영 배포 전이라 앞 릴리스 코드를 부른다). 정식 APK를 설치한 뒤 AGENTS.md "릴리스 순서" 8단계에서 본다.
+- 정식 APK(배포용 키)가 깔린 기기에는 서명이 달라 덮어 설치되지 않는다(`INSTALL_FAILED_UPDATE_INCOMPATIBLE`). 스크립트는 앱을 지우지 않고 종료 코드 3으로 끝낸다. 지워도 되는지(저장한 설정·장소가 사라진다) 확인한 뒤 직접 지운다.
+- 실기기에서 돌린다. 에뮬레이터 결과는 교차 확인으로만 적는다.
+- release 빌드는 지도 카메라 debug 로그(`SunSeatMapCamera`)를 남기지 않는다. 스크립트는 지금 떠 있는 앱 프로세스의 로그만 읽으므로 앞 debug 실행의 줄이 버퍼에 남아 있어도 섞이지 않는다. 흐름 3의 지도 발자국 비교는 건너뛰고(나머지 판정은 같다) 표식 위치는 눈으로 본다.
+- 결과는 릴리스 이슈에 댓글로 남긴다. 형식은 AGENTS.md "점검 결과 기록". `[PASS]`/`[FAIL]`/`[SKIP]` 줄과 요약만 붙이고 기기 시리얼·로컬 경로는 뺀다.
 
 ## 흐름과 판정
 

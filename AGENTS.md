@@ -88,6 +88,8 @@
 - 실기기 기본 점검은 `scripts/device-smoke.sh`(adb + uiautomator, 사용법 `docs/device-smoke.md`, #169)로 한다. 목록 첫 진입·시트 올렸다 내리기·끌기→누르기·미리보기 닫기·회전·큰 글자 햇빛 따라가기·따라가기 끄기·지도에서 위치 선택을 돌려 흐름마다 통과/실패를 출력하고, 바꾼 기기 설정(글자 크기·회전)은 실패해도 되돌린다.
   - 지도 카메라·표식, 시트·제스처, 회전, 시스템 바에 닿는 PR은 auto-merge 전에 최종 커밋의 debug 빌드로 해당 흐름을 실기기에서 돌리고 결과(`[PASS]`/`[FAIL]` 줄과 요약)를 PR에 적는다. 그 밖의 화면 PR은 전체 흐름 결과나 "실기기 미검증"과 사유를 적는다.
   - 결과 폴더의 덤프·캡처는 로컬에만 두고 커밋하지 않는다. PR에 기기 시리얼·로컬 경로를 적지 않는다.
+  - 릴리스 전에는 로컬 release 빌드로 같은 스크립트를 돌린다(아래 "릴리스 순서" 2단계, #225).
+  - 스크립트를 고치면 자체 테스트 `scripts/device-smoke-test.sh`(가짜 adb, 기기 없음)도 고친다. CI가 매번 돌린다.
 
 ## 작업 범위
 
@@ -126,9 +128,16 @@
 ### 릴리스 순서
 
 1. 릴리스 이슈(라벨 `세팅`, 마일스톤 `vX.Y.Z`)를 만들고, 그 이슈로 버전 올림 PR(`versionName`·`versionCode`)을 `develop`에 머지한다. 마일스톤의 이슈가 모두 닫혔는지 본다.
-2. 릴리스 PR: `develop` → `main` PR을 열고 `ci-passed`가 통과하면 머지 커밋으로 합친다(`gh pr merge <PR> --merge`). 작업 PR과 달리 squash하지 않는다.
-3. `main` push로 CI와, 게이트웨이(`workers/api`·`deploy-api.yml`)가 바뀌었으면 `Deploy API gateway`(운영 Worker `api`)가 돈다. `main`의 CI는 뒤 push가 와도 취소되지 않는다. 둘 다 성공했는지 본다(`gh run list --branch main --limit 5`). 배포가 실패하면 태그를 달지 않는다.
-4. 태그: `main`의 릴리스 머지 커밋에 단다.
+2. 릴리스 전 실기기 점검(#225): 버전 올림이 들어간 `develop`에서 `scripts/local-release-apk.sh`로 release 빌드를 만들고, 실기기에서 `scripts/device-smoke.sh --apk app/build/outputs/apk/release/sun-seat-local-release.apk --expect-version X.Y.Z` 전체 흐름을 돌린다(`docs/device-smoke.md` "릴리스 전 점검"). 스크립트가 보지 못하는 지도 표식·3D 렌더·장소 검색·경로 후보도 눈으로 본다.
+   - debug 점검을 통과해도 release 빌드는 `BuildConfig.DEBUG` 분기·운영 게이트웨이(`SUNSEAT_API_BASE_URL_RELEASE`)·코드 축소 설정이 달라 깨질 수 있다. 이 단계가 그 차이를 본다.
+   - 서명은 개발용 키다. 배포용 키는 개발 PC에 두지 않는다(아래 "서명과 시크릿"). 배포용 서명에서만 드러나는 문제(카카오 release 키 해시 등)는 8단계에서 본다.
+   - 이 단계의 운영 게이트웨이는 아직 앞 릴리스 코드다(운영 배포는 4단계). 이번 릴리스가 `workers/api`를 바꿨으면 바뀐 게이트웨이와의 동작도 8단계에서 본다.
+   - 결과는 릴리스 이슈에 댓글로 남긴다(아래 "점검 결과 기록"). 에뮬레이터 결과는 교차 확인으로만 적는다.
+   - `[FAIL]`이나 눈으로 본 결함이 있으면 릴리스 PR을 열지 않는다. 결함 이슈를 만들어 `develop`에서 고치고 이 단계를 다시 한다.
+   - 점검한 커밋 뒤에 `develop`에 다른 PR이 머지되면 릴리스 PR 전에 다시 점검한다.
+3. 릴리스 PR: `develop` → `main` PR을 열고 `ci-passed`가 통과하면 머지 커밋으로 합친다(`gh pr merge <PR> --merge`). 작업 PR과 달리 squash하지 않는다.
+4. `main` push로 CI와, 게이트웨이(`workers/api`·`deploy-api.yml`)가 바뀌었으면 `Deploy API gateway`(운영 Worker `api`)가 돈다. `main`의 CI는 뒤 push가 와도 취소되지 않는다. 둘 다 성공했는지 본다(`gh run list --branch main --limit 5`). 배포가 실패하면 태그를 달지 않는다.
+5. 태그: `main`의 릴리스 머지 커밋에 단다.
 
    ```bash
    git fetch origin
@@ -137,13 +146,30 @@
    git push origin vX.Y.Z
    ```
 
-5. 릴리스 워크플로가 자동으로 돈다(Actions > Release).
+6. 릴리스 워크플로가 자동으로 돈다(Actions > Release).
    - `verify`(읽기 권한): 태그 형식, 커밋이 `main`에 있는지, 빌드 파일 버전이 태그와 같은지(`scripts/release-gate.sh tag`), 태그 커밋의 `ci-passed`가 성공했는지(최대 40분 기다림), `main`의 최근 `Deploy API gateway` 실행이 성공했고 이 커밋과 같은 게이트웨이 코드를 배포했는지(최대 20분 기다림, 게이트웨이를 바꾸지 않은 릴리스는 앞 배포로 바로 통과)
    - `build`(읽기 권한, 환경 `release`): 서명한 `assembleRelease`, APK 확인(버전·매니페스트·권한 허용 목록, REST 키 경로, 게이트웨이 주소·네이티브 키가 비지 않았는지), `apksigner verify`와 서명 인증서 SHA-256 지문, `sun-seat-vX.Y.Z.apk`의 SHA-256
    - `attest`(`id-token`·`attestations` 쓰기): APK 다이제스트에 빌드 출처 증명(`actions/attest-build-provenance`)
    - `publish`(`contents: write`): `gh release create --generate-notes`로 공개한다. 첨부는 `sun-seat-vX.Y.Z.apk`와 `.sha256`. 노트 앞에 설치 안내·APK 다이제스트·인증서 지문·확인 명령을 붙이고, 뒤에 앞 릴리스 이후 PR을 `.github/release.yml`의 라벨 묶음(버그 수정, 기능·화면, 빌드·설정, 의존성, 기타)으로 붙인다.
    - `cleanup`(`actions: write`): build → publish 전달용 APK 아티팩트를 지운다.
-6. 받아서 확인하고(아래 "받은 APK 확인") 기기에 설치한다.
+7. 받아서 확인하고(아래 "받은 APK 확인") 기기에 설치한다.
+8. 배포판 확인: 설치한 정식 APK로 지도가 뜨고 장소 검색·경로 후보·자리 결과까지 가는지 본다. 배포용 서명에서만 드러나는 문제(카카오 release 키 해시 등)를 보는 단계다. 개발용 키로 서명한 앱(debug·2단계 APK)이 깔린 기기는 서명이 달라 덮어 설치되지 않는다. 앱을 지워도 되는 기기에서 하고, 결과를 같은 릴리스 이슈에 덧붙인다. 문제가 있으면 결함 이슈를 만들어 다음 끝번호로 고친다.
+
+### 점검 결과 기록
+
+릴리스 이슈에 점검마다 댓글 하나를 남긴다. `scripts/device-smoke.sh`가 출력한 `[PASS]`/`[FAIL]`/`[SKIP]` 줄과 요약을 그대로 붙인다. 기기 시리얼·로컬 경로·IP, 결과 폴더의 덤프·캡처는 적거나 올리지 않는다(아래 "데이터와 개인 정보").
+
+```markdown
+## 릴리스 전 실기기 점검: vX.Y.Z (커밋 <짧은 해시>)
+
+- APK: `scripts/local-release-apk.sh`로 만든 release 빌드(개발용 키 서명)
+- 기기: <모델> / Android <버전>(실기기)
+
+<[PASS]/[FAIL]/[SKIP] 줄과 "== 요약" 부분>
+
+- 눈으로 본 것: 장소 검색, 경로 후보, 미리보기 지도 표식, 자리 결과, 3D 시뮬레이션, 설정 — 각각 이상 없음 또는 결함 이슈 번호
+- 판정: 통과(릴리스 PR 진행) / 실패(#이슈)
+```
 
 ### 변경 불가 릴리스와 실패했을 때
 
@@ -178,7 +204,7 @@ apksigner verify --print-certs sun-seat-vX.Y.Z.apk   # 인증서 SHA-256이 릴�
 
 ### 코드 축소(R8)
 
-- `v0.1.0`은 R8(`isMinifyEnabled`)을 끈다. 켜려면 카카오맵 SDK·Filament·kotlinx.serialization 보존 규칙을 확인하고, 릴리스 APK로 주요 흐름(장소 검색, 경로 후보, 미리보기 지도, 자리 결과, 3D 시뮬레이션, 설정)을 실기기에서 다시 봐야 한다. 개인 배포라 APK 크기 이득보다 런타임에서만 드러나는 누락 위험이 커서 미뤘다. 켤 때는 별도 이슈로 한다.
+- `v0.1.0`은 R8(`isMinifyEnabled`)을 끈다. 켜려면 카카오맵 SDK·Filament·kotlinx.serialization 보존 규칙을 확인하고, 릴리스 APK로 주요 흐름(장소 검색, 경로 후보, 미리보기 지도, 자리 결과, 3D 시뮬레이션, 설정)을 실기기에서 다시 봐야 한다(켠 뒤 릴리스부터는 "릴리스 순서" 2단계 로컬 release 빌드 점검이 이 확인을 맡는다). 개인 배포라 APK 크기 이득보다 런타임에서만 드러나는 누락 위험이 커서 미뤘다. 켤 때는 별도 이슈로 한다.
 
 ## 빌드 환경
 
@@ -320,5 +346,5 @@ GitHub 설정으로 강제하는 것들이다. 설정을 바꾸면 이 절도 �
   - GitHub Environment `api-development`(배포 브랜치 `develop`만) → Worker `api-dev`(디버그 빌드), `api-production`(배포 브랜치 `main`만) → Worker `api`(릴리스 빌드).
   - 각 환경에 시크릿 `CLOUDFLARE_API_TOKEN`(이 계정의 Workers Scripts 편집만), 변수 `CLOUDFLARE_ACCOUNT_ID`를 둔다. 토큰 교체는 저장소 소유자가 한다.
   - 카카오 REST 키는 Worker마다 `wrangler secret put`으로 따로 넣는다. 워크플로는 키를 다루지 않는다.
-  - 릴리스 순서: 릴리스 PR `main` 머지 → 운영 게이트웨이 배포·스모크 통과 확인 → 태그 → APK 릴리스(#118). 배포가 실패하면 태그를 달지 않는다.
+  - 릴리스 순서: 로컬 release 빌드 실기기 점검(#225) → 릴리스 PR `main` 머지 → 운영 게이트웨이 배포·스모크 통과 확인 → 태그 → APK 릴리스(#118). 배포가 실패하면 태그를 달지 않는다.
   - 운영 배포 경로는 이 워크플로가 `main`에 처음 들어가는 첫 릴리스 PR 머지 때 처음 검증된다(`api-production`은 `main`에서만 실행되고, 수동 실행도 `main`에 있는 워크플로 파일로 돈다). 그 릴리스에서는 `main`의 `Deploy API gateway` 실행이 성공했는지 Actions에서 보고 나서 태그를 단다. 릴리스 워크플로의 `verify` job도 이 실행이 성공했고 태그 커밋과 같은 게이트웨이 코드를 배포했는지 확인한다.

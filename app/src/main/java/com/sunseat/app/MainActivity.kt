@@ -28,8 +28,9 @@ class MainActivity : ComponentActivity() {
         val graph = (application as SunSeatApp).graph
         val startup = SystemClock.elapsedRealtime()
         splash.setKeepOnScreenCondition { !graph.settings.loaded.value && SystemClock.elapsedRealtime() - startup < 300L }
-        // debug 빌드에서만 테스트 태그를 리소스 ID로 내보내 실기기 점검 스크립트(scripts/device-smoke.sh, #169)가 uiautomator로 찾게 한다.
-        val root = if (BuildConfig.DEBUG) Modifier.semantics { testTagsAsResourceId = true } else Modifier
+        // 테스트 태그를 리소스 ID로 내보내 실기기 점검 스크립트(scripts/device-smoke.sh, #169)가 uiautomator로 찾게 한다.
+        // 릴리스 전 점검(#225)은 배포할 release APK로 같은 스크립트를 돌리므로 release 빌드에서도 켠다.
+        val root = Modifier.semantics { testTagsAsResourceId = true }
         setContent { SunSeatContent(graph, window, root) }
     }
 }

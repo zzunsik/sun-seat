@@ -177,6 +177,10 @@ jobs:
       - name: 릴리스 태그 확인 자체 테스트
         run: bash scripts/release-gate-test.sh
 
+      # 릴리스 전 점검(#225)에 쓰는 실기기 점검 스크립트의 인자 해석·설치·버전 확인. 가짜 adb로 돌고 기기는 쓰지 않는다.
+      - name: 실기기 점검 스크립트 자체 테스트
+        run: bash scripts/device-smoke-test.sh
+
   # 머지 판단용 단일 검사. develop·main ruleset이 이 검사 하나를 필수로 건다(AGENTS.md "저장소 설정").
   # job을 추가하면 needs에 함께 넣는다.
   ci-passed:
