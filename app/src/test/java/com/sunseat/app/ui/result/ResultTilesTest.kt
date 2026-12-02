@@ -85,8 +85,14 @@ class ResultTilesTest {
 
     // #231: 320dp·1.5배에서 하단 캡슐 버튼 글자가 "다시 찾/기", "공유하/기"처럼 단어 중간에서 꺾였다(DESIGN 4.4).
     @Config(qualifiers = "w320dp-h844dp-xxhdpi")
-    @Test fun smallLargeCapsuleButtonsKeepWholeLabels() {
-        render(fontScale = 1.5f)
+    @Test fun smallLargeCapsuleButtonsKeepWholeLabels() = capsuleButtonsKeepWholeLabels(1.5f)
+
+    // 쌓은 버튼을 캡슐 곡선만큼 들여도 더 큰 글자에서 라벨이 잘리지 않는다.
+    @Config(qualifiers = "w320dp-h844dp-xxhdpi")
+    @Test fun smallHugeCapsuleButtonsKeepWholeLabels() = capsuleButtonsKeepWholeLabels(2f)
+
+    private fun capsuleButtonsKeepWholeLabels(fontScale: Float) {
+        render(fontScale = fontScale)
         val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
         listOf("result_restart_button" to "다시 찾기", "result_share_button" to "공유하기").forEach { (tag, label) ->
             val button = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot

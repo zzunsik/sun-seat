@@ -243,7 +243,10 @@ private fun ActionPair(first: @Composable () -> Unit, second: @Composable () -> 
         } else {
             val buttonHeight = maxOf(a.minIntrinsicHeight(inner), b.minIntrinsicHeight(inner))
             val total = 2 * buttonHeight + gapPx + 2 * padPx
-            val inset = maxOf(padPx, (total - buttonHeight) / 2).coerceAtMost(width / 4)
+            val curveInset = maxOf(padPx, (total - buttonHeight) / 2).coerceAtMost(width / 4)
+            // 들인 폭에 한 줄 라벨이 들어가지 않을 만큼 글자가 크면 들이지 않고 안쪽 여백만 둔다(잘림 방지).
+            val labelWidth = maxOf(a.maxIntrinsicWidth(Constraints.Infinity), b.maxIntrinsicWidth(Constraints.Infinity))
+            val inset = if (labelWidth <= width - 2 * curveInset) curveInset else padPx
             val stackWidth = (width - 2 * inset).coerceAtLeast(0)
             val full = Constraints(minWidth = stackWidth, maxWidth = stackWidth)
             val pa = a.measure(full)
