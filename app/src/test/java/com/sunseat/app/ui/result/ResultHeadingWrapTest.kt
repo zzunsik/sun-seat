@@ -9,8 +9,6 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -84,9 +82,9 @@ class ResultHeadingWrapTest {
         val headings = assertHeadingsBreakBetweenWords()
         assertTrue(headings.toString(), headings.any { it.contains("왼쪽에 앉으세요") })
         assertTrue(headings.toString(), headings.any { it.contains("해는 주로 진행 방향 오른쪽에 있어요") })
-        // 해 방향 카드 제목(#233 댓글)은 기존 기준 이미지 밖이라 스크롤해서 따로 찍는다.
-        compose.onNodeWithText("해는 주로 진행 방향 오른쪽에 있어요").performScrollTo()
-        compose.onRoot().captureRoboImage("src/test/screenshots/result_sun_side_small_large_light.png")
+        // 해 방향 카드 제목(#233 댓글)은 기존 기준 이미지 밖(아래쪽)이라 제목만 따로 찍는다.
+        compose.onNodeWithText("해는 주로 진행 방향 오른쪽에 있어요", useUnmergedTree = true)
+            .captureRoboImage("src/test/screenshots/result_sun_side_small_large_light.png")
     }
 
     @Test fun transitRightLarge() {
