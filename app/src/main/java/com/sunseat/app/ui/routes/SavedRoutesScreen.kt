@@ -113,11 +113,14 @@ fun SavedRoutesScreen(state: SavedRoutesUiState, actions: SavedRoutesActions, mo
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(vertical = Spacing.screen)) {
             Row(Modifier.padding(horizontal = Spacing.s), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 IconButton(onClick = actions.onBack) { Icon(painterResource(R.drawable.ic_ms_arrow_back), stringResource(R.string.common_back)) }
-                Text(stringResource(R.string.saved_routes_manage_title), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                Text(stringResource(R.string.saved_routes_count, state.routes.size), Modifier.padding(end = Spacing.s), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                // 개수는 제목 아래 줄에 둔다: 같은 줄에 두면 좁은 화면·큰 글자에서 제목이 단어 중간에서 꺾인다(독립 리뷰).
+                Column(Modifier.weight(1f).padding(end = Spacing.s)) {
+                    Text(stringResource(R.string.saved_routes_manage_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall.phrase())
+                    Text(stringResource(R.string.saved_routes_count, state.routes.size), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
             }
-            state.errorRes?.let { Text(stringResource(it), Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.s), style = MaterialTheme.typography.bodyMedium, color = scheme.error) }
-            if (state.routes.isEmpty()) Text(stringResource(R.string.saved_routes_empty), Modifier.padding(Spacing.screen), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            state.errorRes?.let { Text(stringResource(it), Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.s), style = MaterialTheme.typography.bodyMedium.phrase(), color = scheme.error) }
+            if (state.routes.isEmpty()) Text(stringResource(R.string.saved_routes_empty), Modifier.padding(Spacing.screen), style = MaterialTheme.typography.bodyMedium.phrase(), color = scheme.onSurfaceVariant)
             state.routes.forEachIndexed { index, route ->
                 if (index > 0) HorizontalDivider(Modifier.padding(start = Spacing.l), thickness = Sizes.hairline, color = scheme.outlineVariant)
                 SavedRouteRow(route, currentLocationName, actions, editing = state.rename?.id == route.id)
@@ -144,9 +147,11 @@ private fun SavedRouteRow(route: SavedRoute, currentLocationName: String, action
                     Text(stringResource(R.string.saved_routes_rename_done), style = MaterialTheme.typography.labelLarge)
                 }
             }
-        } else Text(route.name, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
-        Text(stringResource(R.string.saved_routes_default_name, route.originName(currentLocationName), route.destination.name), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
-        Text(savedRouteConditions(route), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        } else Text(route.name, style = MaterialTheme.typography.titleSmall.phrase(), color = scheme.onSurface)
+        // 이름을 따로 짓지 않았으면(기본 이름 "출발 → 도착") 같은 글을 두 번 쓰지 않는다.
+        val path = stringResource(R.string.saved_routes_default_name, route.originName(currentLocationName), route.destination.name)
+        if (editing || route.name != path) Text(path, style = MaterialTheme.typography.bodyMedium.phrase(), color = scheme.onSurface)
+        Text(savedRouteConditions(route), style = MaterialTheme.typography.bodySmall.phrase(), color = scheme.onSurfaceVariant)
         if (!editing) Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             val renameLabel = stringResource(R.string.saved_routes_rename_description, route.name)
             QuietButton(onClick = { actions.rename(route) }, modifier = Modifier.semantics { contentDescription = renameLabel }) {

@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineBreak
 import com.sunseat.app.R
 import com.sunseat.app.data.routes.DataStoreSavedRoutesRepository
@@ -68,6 +69,9 @@ fun savedRouteDescription(route: SavedRoute, currentLocationName: String): Strin
 
 private val PhraseBreak = LineBreak(LineBreak.Strategy.HighQuality, LineBreak.Strictness.Normal, LineBreak.WordBreak.Phrase)
 
+/** 한국어 글을 어절 단위로 줄바꿈한다(DESIGN 4.4). 음절 사이에서 꺾이지 않게 한다. */
+internal fun TextStyle.phrase(): TextStyle = copy(lineBreak = PhraseBreak, localeList = LocaleList("ko-KR"))
+
 /**
  * 첫 화면 입력 헤더 표면 맨 아래의 저장한 경로(#222, DESIGN 5.1).
  * 헤더 아래 여백은 헤더가 둔다. 제목 줄(저장한 경로 · 관리) 아래에 경로마다 선택 톤 캡슐 칩. 줄이 넘치면 다음 줄로 흐르고 가로 스크롤로 숨기지 않는다(DESIGN 4.4).
@@ -89,7 +93,8 @@ fun SavedRoutesSection(
             Text(stringResource(R.string.saved_routes_title), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
             val manage = stringResource(R.string.saved_routes_manage_description)
             QuietButton(onClick = onManage, modifier = Modifier.semantics { contentDescription = manage }) {
-                Text(stringResource(R.string.saved_routes_manage), style = MaterialTheme.typography.labelLarge)
+                // 제목이 앞서도록 관리는 보조 색으로 둔다(독립 리뷰).
+                Text(stringResource(R.string.saved_routes_manage), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
             }
         }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
@@ -116,7 +121,7 @@ private fun SavedRouteChip(route: SavedRoute, currentLocationName: String, enabl
         Row(Modifier.heightIn(min = Spacing.touch).padding(start = Spacing.m, end = Spacing.l, top = Spacing.s, bottom = Spacing.s),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Icon(painterResource(if (route.fromCurrentLocation) R.drawable.ic_ms_my_location else R.drawable.ic_ms_bookmark_filled), null, Modifier.size(Sizes.iconSmall))
-            Text(route.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge.copy(lineBreak = PhraseBreak, localeList = LocaleList("ko-KR")))
+            Text(route.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge.phrase())
         }
     }
 }
@@ -125,7 +130,7 @@ private fun SavedRouteChip(route: SavedRoute, currentLocationName: String, enabl
 @Composable
 internal fun RouteNameField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
     OutlinedTextField(value, { onValueChange(it.take(DataStoreSavedRoutesRepository.MAX_NAME)) }, modifier.fillMaxWidth().testTag("saved_route_name"),
-        label = { Text(stringResource(R.string.saved_routes_name)) }, singleLine = true)
+        label = { Text(stringResource(R.string.saved_routes_name)) }, singleLine = true, shape = MaterialTheme.shapes.medium)
 }
 
 /** 이름 입력 상태. 화면 회전에도 남긴다. */

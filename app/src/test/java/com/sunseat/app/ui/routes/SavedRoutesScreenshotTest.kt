@@ -7,12 +7,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.text.TextLayoutResult
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -136,6 +145,20 @@ class SavedRoutesScreenshotTest {
         result(saved = false, dark = false, fontScale = 1.5f)
         compose.onRoot().tryPerformAccessibilityChecks()
         compose.onNodeWithTag("result_save_route").performScrollTo().assertIsDisplayed()
+        // 조금만 내리면 버튼이 하단 행동 캡슐 아래에 걸리므로, 사용자가 하듯 더 내려 버튼이 캡슐 위로 올라온 상태를 찍는다(독립 리뷰).
+        repeat(3) { compose.onRoot().performTouchInput { swipeUp(startY = centerY, endY = centerY - height / 3f) }; compose.waitForIdle() }
+        // 글자를 줄이거나 자르지 않는다(줄바꿈만 허용): 글 전체가 버튼 안에 그려진다.
+        val button = compose.onNodeWithTag("result_save_route").fetchSemanticsNode().boundsInRoot
+        val label = compose.onNode(hasText(SAVE_LABEL) and !hasClickAction(), useUnmergedTree = true).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        label.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val layout = layouts.single()
+        assertFalse(layout.isLineEllipsized(layout.lineCount - 1))
+        assertEquals(SAVE_LABEL.length, layout.getLineEnd(layout.lineCount - 1))
+        val b = label.boundsInRoot
+        assertTrue("글이 버튼 밖", b.left >= button.left && b.right <= button.right && b.top >= button.top && b.bottom <= button.bottom)
         shot("saved_routes_result_save_small_large_text")
     }
+
+    private companion object { const val SAVE_LABEL = "이 경로 저장" }
 }

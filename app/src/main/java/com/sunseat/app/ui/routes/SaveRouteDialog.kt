@@ -76,7 +76,7 @@ fun rememberSaveRoute(repository: SavedRoutesRepository, routes: List<SavedRoute
 private fun SaveRouteNotice(notice: SaveNotice, name: String, onDismiss: () -> Unit) {
     val title = when (notice) {
         SaveNotice.SAVED -> R.string.saved_routes_saved_title
-        SaveNotice.ALREADY -> R.string.saved_routes_saved
+        SaveNotice.ALREADY -> R.string.saved_routes_already_title
         SaveNotice.LIMIT, SaveNotice.ERROR -> R.string.saved_routes_save
     }
     val body = when (notice) {
