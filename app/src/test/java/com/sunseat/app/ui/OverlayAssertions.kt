@@ -49,9 +49,20 @@ fun ComposeTestRule.assertNoTextUnderOverlays(edgeScrollTags: List<String> = emp
         }
         // 테스트 지도의 보이는 표식(지도 뷰 좌표 → 화면 좌표)
         nodes.filter { it.id !in inside && it.config.getOrNull(MapMarkBoxesKey) != null }.forEach { map ->
-            val origin = map.boundsInRoot.topLeft
+            // #238: boundsInRoot는 조상이 잘라 낸 상자라 지도가 스크롤 영역 밖으로 밀리면 기준점이 실제 위치와 다르다.
+            // 기준점은 잘리지 않은 실제 위치로 잡고, 잘린 쪽 가장자리 밖(화면에 안 보이는 부분)의 표식은 검사하지 않는다.
+            val real = map.unclippedBoundsInRoot()
+            val shown = map.boundsInRoot
+            if (shown.width <= 0f || shown.height <= 0f) return@forEach // 지도가 화면에 전혀 보이지 않는다.
+            val visible = Rect(
+                if (shown.left > real.left + 0.5f) shown.left else Float.NEGATIVE_INFINITY,
+                if (shown.top > real.top + 0.5f) shown.top else Float.NEGATIVE_INFINITY,
+                if (shown.right < real.right - 0.5f) shown.right else Float.POSITIVE_INFINITY,
+                if (shown.bottom < real.bottom - 0.5f) shown.bottom else Float.POSITIVE_INFINITY,
+            )
+            val origin = real.topLeft
             map.config[MapMarkBoxesKey].forEach { (kind, b) ->
-                val mark = Rect(origin.x + b.left, origin.y + b.top, origin.x + b.right, origin.y + b.bottom)
+                val mark = Rect(origin.x + b.left, origin.y + b.top, origin.x + b.right, origin.y + b.bottom).intersect(visible)
                 if (mark.overlapArea(box) > MIN_OVERLAP_PX2) problems += "map mark $kind $mark under overlay '$name' $box"
             }
         }
