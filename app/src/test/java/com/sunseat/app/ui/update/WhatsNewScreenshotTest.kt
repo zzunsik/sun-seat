@@ -65,7 +65,7 @@ class WhatsNewScreenshotTest {
         render(dark, fontScale) { WhatsNewDialog("0.2.0", onDismiss = {}) }
         compose.onNodeWithText("0.2.0에서 바뀐 점").assertIsDisplayed()
         items.forEach { compose.onNodeWithText(it).assertIsDisplayed() }
-        compose.onNodeWithText("확인").assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithText("닫기").assertIsDisplayed().assertHasClickAction()
         compose.onRoot().tryPerformAccessibilityChecks()
         captureScreenRoboImage("src/test/screenshots/$name.png")
     }
@@ -76,6 +76,18 @@ class WhatsNewScreenshotTest {
     @Test fun dialogSmallLargeLight() = dialog(false, 1.5f, "whats_new_dialog_small_large_light")
     @Config(qualifiers = "w320dp-h844dp-xxhdpi")
     @Test fun dialogSmallLargeDark() = dialog(true, 1.5f, "whats_new_dialog_small_large_dark")
+
+    /** 가로 화면(832×384dp)·1.5배 글자: 높이가 모자라면 본문만 스크롤하고 제목과 닫기는 보인다. 마지막 항목까지 스크롤로 닿는다. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Config(qualifiers = "w832dp-h384dp-xxhdpi")
+    @Test fun dialogLandscapeLargeScrolls() {
+        RuntimeEnvironment.setFontScale(1.5f)
+        render(false, 1.5f) { WhatsNewDialog("0.2.0", onDismiss = {}) }
+        compose.onNodeWithText("0.2.0에서 바뀐 점").assertIsDisplayed()
+        compose.onNodeWithText("닫기").assertIsDisplayed()
+        compose.onNodeWithText(items.last()).performScrollTo().assertIsDisplayed()
+        captureScreenRoboImage("src/test/screenshots/whats_new_dialog_landscape_large_light.png")
+    }
 
     private fun settings(dark: Boolean, fontScale: Float = 1f, name: String) {
         compose.enableAccessibilityChecks()
@@ -95,6 +107,8 @@ class WhatsNewScreenshotTest {
     @Test fun settingsDark() = settings(true, name = "whats_new_settings_dark")
     @Config(qualifiers = "w320dp-h1600dp-xxhdpi")
     @Test fun settingsSmallLargeLight() = settings(false, 1.5f, "whats_new_settings_small_large_light")
+    @Config(qualifiers = "w320dp-h1600dp-xxhdpi")
+    @Test fun settingsSmallLargeDark() = settings(true, 1.5f, "whats_new_settings_small_large_dark")
 
     /** 등록한 버전은 모두 정식판 버전 이름이고 내용이 비어 있지 않다. */
     @Test fun everyNotedVersionIsAReleaseWithContent() {
