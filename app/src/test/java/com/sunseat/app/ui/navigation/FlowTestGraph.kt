@@ -100,6 +100,8 @@ class FlowTestGraph(
     /** 최신 릴리스(#219). 기본은 네트워크 없음(null)이라 실제 GitHub에 접속하지 않는다. */
     override val releases: ReleaseRepository = ReleaseRepository { null },
     override val installedVersionName: String = "0.1.0",
+    /** 앞 버전 위에 덮어 설치했는지(#221). 기본은 처음 설치라 바뀐 점을 띄우지 않는다. */
+    override val installedAsUpdate: Boolean = false,
 ) : AppGraph(app), AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private fun store(name: String) = PreferenceDataStoreFactory.create(

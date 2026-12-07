@@ -35,6 +35,27 @@ open class AppGraph(app: Application) {
         com.sunseat.app.data.update.UpdateChecker(settings, releases, installedVersionName) { clock.instant() }
     }
 
+    /**
+     * 이 설치가 앞 버전 위에 덮어 설치한 것인지(#221). 바뀐 점 기록을 남기기 전 버전(0.1.0)에서 올라온 사용자는 기록이 없어
+     * 처음 설치와 구별되지 않으므로 설치 시각과 마지막 업데이트 시각을 견준다. 흐름 테스트는 값을 넣는다.
+     */
+    open val installedAsUpdate: Boolean by lazy {
+        try {
+            val info = app.packageManager.getPackageInfo(app.packageName, 0)
+            info.lastUpdateTime > info.firstInstallTime
+        } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+            false
+        }
+    }
+    val whatsNew: com.sunseat.app.data.update.WhatsNewTracker by lazy {
+        com.sunseat.app.data.update.WhatsNewTracker(settings, installedVersionName, installedAsUpdate, com.sunseat.app.ui.update.WhatsNewNotes.versions)
+    }
+
+    /** 바뀐 점을 닫았다(#221). 화면이 곧 사라져도 저장이 끝나도록 앱 범위에서 남긴다. */
+    fun markWhatsNewSeen() {
+        applicationScope.launch { whatsNew.markSeen() }
+    }
+
     /** 앱을 열 때 새 버전을 확인한다(UPD-01). 자동 확인이 꺼져 있거나 24시간 안에 확인했으면 하지 않고, 결과를 띄우지 않는다. */
     fun checkForUpdateIfDue() {
         applicationScope.launch { updateChecker.checkIfDue() }

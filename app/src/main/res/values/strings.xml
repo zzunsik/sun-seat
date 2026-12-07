@@ -431,4 +431,8 @@
     <string name="settings_update_checking">확인하는 중이에요</string>
     <string name="settings_update_latest">최신 버전이에요</string>
     <string name="settings_update_failed">확인하지 못했어요. 인터넷 연결을 살펴보고 다시 눌러 주세요.</string>
+    <!-- 업데이트 뒤 바뀐 점(#221). 버전별 내용은 whats_new.xml -->
+    <string name="whats_new_title">%1$s에서 바뀐 점</string>
+    <string name="whats_new_close">닫기</string>
+    <string name="settings_whats_new">바뀐 점 보기</string>
 </resources>
