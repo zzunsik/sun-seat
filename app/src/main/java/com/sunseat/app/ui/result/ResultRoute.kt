@@ -38,6 +38,8 @@ fun ResultRoute(
     onSimulation: (TripResult) -> Unit = {},
     onSchedule: (java.time.LocalDateTime?, SunGoal) -> Unit = { _, _ -> },
     calculationRevision: Long = 0,
+    originIsCurrentLocation: Boolean = false,
+    destinationIsCurrentLocation: Boolean = false,
     viewModel: ResultViewModel = viewModel(
         key = request.toString() + chosen.hashCode() + ":" + calculationRevision,
         factory = viewModelFactory { initializer { ResultViewModel(request, chosen, now = { graph.clock.instant() }, settings = graph.settings.settings) } },
@@ -45,11 +47,17 @@ fun ResultRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // #222: 지금 보는 여정(햇빛 목적은 결과에서 바꾼 값)을 저장한다. 기본 이름은 "출발 → 도착".
+    val savedRoutes by graph.savedRoutes.routes.collectAsStateWithLifecycle()
+    val defaultName = androidx.compose.ui.res.stringResource(R.string.saved_routes_default_name, request.origin.name, request.destination.name)
+    val draft = com.sunseat.app.ui.routes.savedRouteDraft(request, state.goal, defaultName, originIsCurrentLocation, destinationIsCurrentLocation)
+    val saveRoute = com.sunseat.app.ui.routes.rememberSaveRoute(graph.savedRoutes, savedRoutes, draft)
     ResultScreen(
         now = java.time.LocalDateTime.now(graph.clock),
         request = request,
         state = state,
         modifier = modifier,
+        routeSaved = if (saveRoute.draft == null) null else saveRoute.saved != null,
         actions = ResultActions(
             onSettings = onSettings,
             onSimulation = { state.result?.let(onSimulation) },
@@ -58,6 +66,7 @@ fun ResultRoute(
             onRestart = onRestart,
             onShare = { state.result?.let { share(context, request, it) } },
             setGoal = viewModel::setGoal,
+            onSaveRoute = saveRoute.onClick,
         ),
     )
 }

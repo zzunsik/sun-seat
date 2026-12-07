@@ -87,6 +87,9 @@ data class InputActions(
     /** 새 버전 안내(#219): 그 버전의 릴리스 페이지 열기, 그 버전 건너뛰기. */
     val openRelease: (String) -> Unit = {},
     val skipRelease: (String) -> Unit = {},
+    /** 저장한 경로(#222): 누르면 입력을 채우고 바로 조회한다. 관리는 이름 바꾸기·삭제 화면을 연다. */
+    val chooseSavedRoute: (com.sunseat.app.data.routes.SavedRoute) -> Unit = {},
+    val manageSavedRoutes: () -> Unit = {},
 )
 
 
@@ -144,6 +147,7 @@ fun InputScreen(
                 Surface(Modifier.overlay("input_header"), color = scheme.surface, shape = MaterialTheme.shapes.large, border = androidx.compose.foundation.BorderStroke(Sizes.hairline, scheme.outlineVariant)) {
                     val headerScroll = rememberScrollState()
                     Box {
+                        Column(Modifier.heightIn(max = headerLimit).verticalScroll(headerScroll)) {
                         JourneyHeader(
                             origin = JourneyEndpointUi(state.origin?.place?.name, currentLocation = state.origin?.isCurrentLocation == true, loading = state.locating),
                             destination = JourneyEndpointUi(state.destination?.place?.name),
@@ -154,8 +158,16 @@ fun InputScreen(
                             ),
                             showPurposeTiles = true,
                             swapEnabled = state.origin != null || state.destination != null,
-                            modifier = Modifier.heightIn(max = headerLimit).verticalScroll(headerScroll).padding(Spacing.s),
+                            modifier = Modifier.padding(Spacing.s),
                         )
+                        // #222: 저장한 경로는 같은 표면 맨 아래에 둔다. 표면이 넘치면 헤더와 함께 스크롤한다.
+                        if (state.savedRoutes.isNotEmpty()) com.sunseat.app.ui.routes.SavedRoutesSection(
+                            state.savedRoutes, currentLocationName = stringResource(R.string.location_use_current),
+                            onChoose = actions.chooseSavedRoute, onManage = actions.manageSavedRoutes,
+                            modifier = Modifier.padding(start = Spacing.s, end = Spacing.s, bottom = Spacing.s),
+                            enabled = !state.locating,
+                        )
+                        }
                         // 표면 안에 더 내릴 내용이 있으면 아래 가장자리에 구분선을 둬 스크롤할 수 있음을 알린다.
                         if (headerScroll.canScrollForward) HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = scheme.outlineVariant)
                     }

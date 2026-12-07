@@ -108,6 +108,8 @@ class FlowTestGraph(
     )
     override val favorites: FavoritesRepository = DataStoreFavoritesRepository(store("favorites"), scope)
     override val recent: RecentPlacesRepository = DataStoreRecentPlacesRepository(store("recent"), scope)
+    /** 자주 가는 경로(#222)도 임시 폴더의 실제 DataStore 구현을 쓴다. */
+    override val savedRoutes: com.sunseat.app.data.routes.SavedRoutesRepository = com.sunseat.app.data.routes.DataStoreSavedRoutesRepository(store("saved_routes"), scope)
     override val kakao: KakaoApis get() = server.apis
     override var clock: Clock = Clock.fixed(now, ZoneId.systemDefault())
 

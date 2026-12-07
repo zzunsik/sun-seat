@@ -23,6 +23,8 @@ open class AppGraph(app: Application) {
     open val favorites: com.sunseat.app.data.favorites.FavoritesRepository by lazy { com.sunseat.app.data.favorites.DataStoreFavoritesRepository(app, applicationScope) }
     open val settings: com.sunseat.app.data.settings.SettingsRepository by lazy { com.sunseat.app.data.settings.DataStoreSettingsRepository(app, applicationScope) }
     open val recent: com.sunseat.app.data.recent.RecentPlacesRepository by lazy { com.sunseat.app.data.recent.DataStoreRecentPlacesRepository(app, applicationScope) }
+    /** 자주 가는 경로(#222). 기기에만 저장한다. */
+    open val savedRoutes: com.sunseat.app.data.routes.SavedRoutesRepository by lazy { com.sunseat.app.data.routes.DataStoreSavedRoutesRepository(app, applicationScope) }
     open val kakao: KakaoApis by lazy { KakaoApis() }
     open val locationProvider: LocationProvider by lazy { LocationProvider(app) }
     /** 경로 후보·결과의 "지금". 흐름 테스트는 고정 시각을 넣어 해 위치를 정한다. */
