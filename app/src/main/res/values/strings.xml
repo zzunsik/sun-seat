@@ -305,6 +305,8 @@
     <string name="input_goal_chip_avoid">햇빛 피하기</string>
     <string name="input_goal_chip_seek">햇빛 받기</string>
     <string name="settings_bench_detail">선택한 햇빛을 피하거나 받는 쪽으로 추천해요.</string>
+    <string name="share_card_route">%1$s → %2$s</string>
+    <string name="share_card_departure">%1$s 출발</string>
     <string name="share_more">외 %1$d구간</string>
     <string name="candidates_error_unavailable">경로를 찾을 수 없어요.\n앱 업데이트를 확인해 주세요.</string>
     <string name="candidates_error_quota">경로 찾기를 잠시 이용할 수 없어요.\n나중에 다시 찾아보세요.</string>
@@ -461,4 +463,8 @@
     <string name="saved_routes_deleted">경로를 삭제했어요.</string>
     <string name="saved_routes_undo">실행 취소</string>
     <string name="saved_routes_undo_limit">경로가 10개라 되돌리지 못했어요.</string>
+    <!-- 업데이트 뒤 바뀐 점(#221). 버전별 내용은 whats_new.xml -->
+    <string name="whats_new_title">%1$s에서 바뀐 점</string>
+    <string name="whats_new_close">닫기</string>
+    <string name="settings_whats_new">바뀐 점 보기</string>
 </resources>

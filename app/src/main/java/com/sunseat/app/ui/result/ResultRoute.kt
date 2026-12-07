@@ -1,11 +1,17 @@
 package com.sunseat.app.ui.result
 
 import android.content.Context
-import android.content.Intent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -22,6 +28,9 @@ import com.sunseat.app.domain.TripRequest
 import com.sunseat.app.domain.TripResult
 import com.sunseat.app.ui.candidates.ChosenRoute
 import com.sunseat.app.ui.formatDuration
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -52,23 +61,41 @@ fun ResultRoute(
     val defaultName = androidx.compose.ui.res.stringResource(R.string.saved_routes_default_name, request.origin.name, request.destination.name)
     val draft = com.sunseat.app.ui.routes.savedRouteDraft(request, state.goal, defaultName, originIsCurrentLocation, destinationIsCurrentLocation)
     val saveRoute = com.sunseat.app.ui.routes.rememberSaveRoute(graph.savedRoutes, savedRoutes, draft)
-    ResultScreen(
-        now = java.time.LocalDateTime.now(graph.clock),
-        request = request,
-        state = state,
-        modifier = modifier,
-        routeSaved = if (saveRoute.draft == null) null else saveRoute.saved != null,
-        actions = ResultActions(
-            onSettings = onSettings,
-            onSimulation = { state.result?.let(onSimulation) },
-            onSchedule = { value -> onSchedule(value, state.goal) },
-            onBack = onBack,
-            onRestart = onRestart,
-            onShare = { state.result?.let { share(context, request, it) } },
-            setGoal = viewModel::setGoal,
-            onSaveRoute = saveRoute.onClick,
-        ),
-    )
+    val scope = rememberCoroutineScope()
+    // 공유를 누르면 카드 그림을 뜨는 동안만 화면 밖 카드를 둔다(#223). 연달아 눌러도 한 번만 공유한다.
+    var sharing by remember { mutableStateOf<TripResult?>(null) }
+    val chooserTitle = stringResource(R.string.result_share_chooser)
+    Box(modifier) {
+        ResultScreen(
+            now = java.time.LocalDateTime.now(graph.clock),
+            request = request,
+            state = state,
+            routeSaved = if (saveRoute.draft == null) null else saveRoute.saved != null,
+            actions = ResultActions(
+                onSettings = onSettings,
+                onSimulation = { state.result?.let(onSimulation) },
+                onSchedule = { value -> onSchedule(value, state.goal) },
+                onBack = onBack,
+                onRestart = onRestart,
+                onShare = { if (sharing == null) sharing = state.result },
+                setGoal = viewModel::setGoal,
+                onSaveRoute = saveRoute.onClick,
+            ),
+        )
+        sharing?.let { result ->
+            val zone = ZoneId.systemDefault()
+            OffscreenCapture(onCaptured = { image ->
+                scope.launch {
+                    val uri = image?.let { withContext(Dispatchers.IO) { runCatching { saveShareImage(context, it.asAndroidBitmap()) }.getOrNull() } }
+                    try {
+                        context.startActivity(shareIntent(shareText(context, request, result, zone), uri, chooserTitle))
+                    } finally {
+                        sharing = null
+                    }
+                }
+            }) { ShareCard(request, result, zone) }
+        }
+    }
 }
 
 /** 공유 문구: 경로·출발 시각·목적·결론·추천대로 앉았을 때 시간·구간별·눈부심. */
@@ -118,12 +145,4 @@ internal fun shareText(context: Context, request: TripRequest, result: TripResul
     if (risks.isNotEmpty()) lines += risks.joinToString(" · ")
     lines += "— " + context.getString(R.string.app_name)
     return lines.joinToString("\n") { oneLine(it) }
-}
-
-private fun share(context: Context, request: TripRequest, result: TripResult) {
-    val send = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, shareText(context, request, result))
-    }
-    context.startActivity(Intent.createChooser(send, context.getString(R.string.result_share_chooser)))
 }
