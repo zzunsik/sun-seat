@@ -26,10 +26,11 @@ fun InputRoute(
     onSchedule: (com.sunseat.app.domain.TripRequest) -> Unit = {},
     onSettings: () -> Unit = {},
     onFavorites: (com.sunseat.app.data.favorites.FavoriteKind?) -> Unit = {},
+    onManageSavedRoutes: () -> Unit = {},
     currentLocationName: String = androidx.compose.ui.res.stringResource(com.sunseat.app.R.string.location_use_current),
     viewModel: InputViewModel = viewModel(
         factory = viewModelFactory {
-            initializer { InputViewModel(graph.kakao.placeSearch, graph.locationProvider, currentLocationName = currentLocationName, settings = graph.settings.settings, favoriteRepository = graph.favorites, recentRepository = graph.recent, reverseGeocode = graph.kakao.reverseGeocode) }
+            initializer { InputViewModel(graph.kakao.placeSearch, graph.locationProvider, currentLocationName = currentLocationName, settings = graph.settings.settings, favoriteRepository = graph.favorites, recentRepository = graph.recent, reverseGeocode = graph.kakao.reverseGeocode, savedRoutes = graph.savedRoutes.routes) }
         },
     ),
 ) {
@@ -43,7 +44,8 @@ fun InputRoute(
     val openRelease = com.sunseat.app.ui.update.rememberReleasePageOpener()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
-    LaunchedEffect(state.origin, state.destination, state.mode, state.departure, state.goal, state.search, state.locating) {
+    // originLocationRevision: 현재 위치를 다시 받아 좌표가 그대로여도(저장한 경로 #222) 자동 조회를 다시 판단한다. 같은 요청은 automaticRequest가 거른다.
+    LaunchedEffect(state.origin, state.destination, state.mode, state.departure, state.goal, state.search, state.locating, state.originLocationRevision) {
         viewModel.automaticRequest()?.let(onSubmit)
     }
     LaunchedEffect(permission.status) {
@@ -75,6 +77,16 @@ fun InputRoute(
             onQueryChange = viewModel::onQueryChange,
             searchNow = viewModel::searchNow,
             choosePlace = viewModel::choosePlace,
+            manageSavedRoutes = onManageSavedRoutes,
+            // #222: 고정 출발은 바로 조회하고, 현재 위치 출발은 위치를 새로 받은 뒤 자동 조회로 이어진다.
+            chooseSavedRoute = { route ->
+                val request = viewModel.chooseSavedRoute(route)
+                if (request != null) onSubmit(request)
+                else if (route.fromCurrentLocation) {
+                    viewModel.prepareLocation(LocationPurpose.ORIGIN)
+                    if (permission.status.isGranted) viewModel.fetchCurrentLocation() else permission.request()
+                }
+            },
             useCurrentLocation = {
                 viewModel.prepareLocation(LocationPurpose.ORIGIN)
                 if (permission.status.isGranted) viewModel.fetchCurrentLocation() else permission.request()

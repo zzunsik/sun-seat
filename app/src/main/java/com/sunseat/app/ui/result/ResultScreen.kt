@@ -104,6 +104,8 @@ data class ResultActions(
     val onRestart: () -> Unit = {},
     val onShare: () -> Unit = {},
     val setGoal: (SunGoal) -> Unit = {},
+    /** 이 경로 저장(#222). 이미 저장했으면 저장한 이름을 알린다. */
+    val onSaveRoute: () -> Unit = {},
 )
 
 internal val TimeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
@@ -135,6 +137,8 @@ fun ResultScreen(
     now: java.time.LocalDateTime = java.time.LocalDateTime.now(),
     animateIn: Boolean = true,
     zone: ZoneId = ZoneId.systemDefault(),
+    /** 이 경로 저장(#222): null이면 저장할 수 없는 여정(도착이 현재 위치)이라 숨긴다. true면 이미 저장한 경로. */
+    routeSaved: Boolean? = null,
 ) {
     val scheme = SunSeatTheme.scheme
     val insets = WindowInsets.safeDrawing.asPaddingValues()
@@ -153,7 +157,7 @@ fun ResultScreen(
             if (result == null) {
                 Loading(insets.calculateTopPadding(), animateIn)
             } else {
-                ResultContent(request, result, actions, animateIn, zone, topPadding, bottomPadding)
+                ResultContent(request, result, actions, animateIn, zone, topPadding, bottomPadding, routeSaved)
             }
 
             FloatingCapsule(
@@ -285,6 +289,7 @@ private fun ResultContent(
     zone: ZoneId,
     topPadding: Dp,
     bottomPadding: Dp,
+    routeSaved: Boolean? = null,
 ) {
     val scheme = SunSeatTheme.scheme
     val reduce = SunSeatTheme.reduceMotion || !animateIn
@@ -368,6 +373,8 @@ private fun ResultContent(
                 }
                 // 위 선택지 묶음(피하기/받기)의 한 항목으로 읽히지 않게 묶음 사이를 Spacing.xl로 벌린다(#226 디자인 리뷰).
                 SimulationEntryRow(onClick = actions.onSimulation, modifier = Modifier.padding(top = Spacing.xl - Spacing.m))
+                // #222: 여정 저장은 조용한 행동(DESIGN 4.3). 여정 캡슐에 아이콘을 더하면 좁은 화면·큰 글자에서 제목이 단어 중간에서 꺾여 결론 카드 아래에 둔다.
+                if (routeSaved != null) SaveRouteAction(routeSaved, actions.onSaveRoute)
             }
         }
         if (result.glare.isNotEmpty()) {
@@ -505,6 +512,16 @@ private fun ExposureTile(exposure: Exposure, duration: String, label: String, mo
  * 행 전체가 누름 대상 하나이고 낭독은 제목과 보조 문구를 함께 읽는다. 큰 글자에서는 줄바꿈한다.
  * docs/DESIGN.md 4.3, 12.4
  */
+/** 이 경로 저장(#222): 글자 버튼 + 북마크. 저장했으면 채운 북마크와 "저장한 경로"(누르면 저장한 이름을 알린다). */
+@Composable
+private fun SaveRouteAction(saved: Boolean, onClick: () -> Unit) {
+    QuietButton(onClick = onClick, modifier = Modifier.testTag("result_save_route")) {
+        Icon(painterResource(if (saved) R.drawable.ic_ms_bookmark_filled else R.drawable.ic_ms_bookmark), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
+        Spacer(Modifier.size(Spacing.s))
+        Text(stringResource(if (saved) R.string.saved_routes_saved else R.string.saved_routes_save), style = MaterialTheme.typography.labelLarge)
+    }
+}
+
 @Composable
 private fun SimulationEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = SunSeatTheme.scheme

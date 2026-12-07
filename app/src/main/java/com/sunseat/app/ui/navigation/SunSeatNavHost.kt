@@ -1,6 +1,7 @@
 package com.sunseat.app.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
@@ -28,6 +29,7 @@ import com.sunseat.app.ui.input.InputRoute
 sealed interface Screen {
     data class Favorites(val setup: com.sunseat.app.data.favorites.FavoriteKind? = null) : Screen
     data object Settings : Screen
+    data object SavedRoutes : Screen
     data object Licenses : Screen
     data object Input : Screen
     data class Candidates(val request: TripRequest) : Screen
@@ -44,7 +46,7 @@ fun SunSeatNavHost(graph: AppGraph, modifier: Modifier = Modifier, navigation: S
         key = "trip-input",
         factory = androidx.lifecycle.viewmodel.viewModelFactory {
             initializer { com.sunseat.app.ui.input.InputViewModel(graph.kakao.placeSearch, graph.locationProvider,
-                locationName, graph.settings.settings, graph.recent, graph.favorites, graph.kakao.reverseGeocode) }
+                locationName, graph.settings.settings, graph.recent, graph.favorites, graph.kakao.reverseGeocode, graph.savedRoutes.routes) }
         },
     )
     fun updateRequest(request: TripRequest) {
@@ -79,7 +81,11 @@ fun SunSeatNavHost(graph: AppGraph, modifier: Modifier = Modifier, navigation: S
                 InputRoute(graph = graph, viewModel = input,
                     onSchedule = navigation::updateRequest,
                     onSubmit = { navigation.updateRequest(it); backStack.add(Screen.Candidates(it)) },
-                    onSettings = { backStack.add(Screen.Settings) }, onFavorites = { backStack.add(Screen.Favorites(it)) })
+                    onSettings = { backStack.add(Screen.Settings) }, onFavorites = { backStack.add(Screen.Favorites(it)) },
+                    onManageSavedRoutes = { backStack.add(Screen.SavedRoutes) })
+            }
+            entry<Screen.SavedRoutes> {
+                com.sunseat.app.ui.routes.SavedRoutesRoute(graph.savedRoutes, onBack = { backStack.removeAt(backStack.lastIndex) })
             }
             entry<Screen.Candidates> { key ->
                 val request = navigation.request ?: key.request
@@ -115,8 +121,12 @@ fun SunSeatNavHost(graph: AppGraph, modifier: Modifier = Modifier, navigation: S
             entry<Screen.Result> { key ->
                 val request = navigation.request ?: key.request
                 val chosen = if (key.revision == navigation.revision) key.chosen else key.chosen.copy(cachedResult = null)
+                // #222: 저장할 때 출발이 "현재 위치"였는지는 입력 상태에만 있다(요청에는 좌표만 있다).
+                val inputState by input.state.collectAsState()
                 ResultRoute(
                     graph = graph,
+                    originIsCurrentLocation = inputState.origin?.let { it.isCurrentLocation && it.place == request.origin } == true,
+                    destinationIsCurrentLocation = inputState.destination?.let { it.isCurrentLocation && it.place == request.destination } == true,
                     onSettings = { backStack.add(Screen.Settings) },
                     request = request,
                     chosen = chosen,
