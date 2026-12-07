@@ -41,14 +41,14 @@ import org.robolectric.annotation.GraphicsMode
 class ResultHeadingWrapTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun render(azimuth: Double, fontScale: Float, car: Boolean = false, goal: SunGoal = SunGoal.AVOID) {
+    private fun render(azimuth: Double, fontScale: Float, car: Boolean = false, goal: SunGoal = SunGoal.AVOID, dark: Boolean = false) {
         val route = if (car) ResultFixtures.carRoute else ResultFixtures.transitRoute
         val request = if (car) ResultFixtures.carRequest else ResultFixtures.transitRequest
         val result = ResultFixtures.advisor(azimuth, 30.0).advise(route, ResultFixtures.departure, goal)
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale), LocalMapRenderer provides MapRenderer.PREVIEW) {
-                SunSeatTheme {
+                SunSeatTheme(darkTheme = dark) {
                     ResultScreen(request, ResultUiState(goal, ResultFixtures.departure, result), ResultActions(),
                         animateIn = false, zone = ResultFixtures.zone)
                 }
@@ -86,12 +86,22 @@ class ResultHeadingWrapTest {
         val headings = assertHeadingsBreakBetweenWords()
         assertTrue(headings.toString(), headings.any { it.contains("왼쪽에 앉으세요") })
         assertTrue(headings.toString(), headings.any { it.contains("해는 주로 진행 방향 오른쪽에 있어요") })
-        // 해 방향 카드 제목(#233 댓글)은 기존 기준 이미지 밖(아래쪽)이라 제목을 위 캡슐 아래로 끌어올려 따로 찍는다.
+        captureSunSide("light")
+    }
+
+    /** 해 방향 카드 제목(#233 댓글)은 기존 기준 이미지 밖(아래쪽)이라 제목을 위 캡슐 아래로 끌어올려 따로 찍는다. */
+    private fun captureSunSide(theme: String) {
         val title = compose.onNodeWithText("해는 주로 진행 방향 오른쪽에 있어요", useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
         val capsule = compose.onNodeWithTag("result_journey_bar").fetchSemanticsNode().boundsInRoot
         compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, title - capsule.bottom - capsule.height / 2) }
         compose.waitForIdle()
-        compose.onRoot().captureRoboImage("src/test/screenshots/result_sun_side_small_large_light.png")
+        compose.onRoot().captureRoboImage("src/test/screenshots/result_sun_side_small_large_$theme.png")
+    }
+
+    @Test fun transitLeftLargeDark() {
+        render(90.0, 1.5f, dark = true)
+        assertHeadingsBreakBetweenWords()
+        captureSunSide("dark")
     }
 
     @Test fun transitRightLarge() {
