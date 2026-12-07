@@ -19,6 +19,8 @@ data class Settings(
     val latestReleaseVersion: String? = null,
     /** "이 버전 건너뛰기"로 고른 `versionName`(UPD-05). */
     val skippedReleaseVersion: String? = null,
+    /** "바뀐 점"을 마지막으로 본(또는 처음 설치한) `versionName`(#221). 없으면 기록 전이다. */
+    val whatsNewSeenVersion: String? = null,
 ) {
     companion object { val DEFAULT = Settings() }
 }

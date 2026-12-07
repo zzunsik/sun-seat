@@ -54,6 +54,7 @@ class DataStoreSettingsRepository(private val store: DataStore<Preferences>, sco
             prefs.putOrRemove(UPDATE_CHECKED_AT, next.updateCheckedAt?.toEpochMilli())
             prefs.putOrRemove(LATEST_RELEASE, next.latestReleaseVersion)
             prefs.putOrRemove(SKIPPED_RELEASE, next.skippedReleaseVersion)
+            prefs.putOrRemove(WHATS_NEW_SEEN, next.whatsNewSeenVersion)
         }
     }
     private fun decode(prefs: Preferences) = Settings(
@@ -65,6 +66,7 @@ class DataStoreSettingsRepository(private val store: DataStore<Preferences>, sco
         updateCheckedAt = prefs[UPDATE_CHECKED_AT]?.let(Instant::ofEpochMilli),
         latestReleaseVersion = prefs[LATEST_RELEASE],
         skippedReleaseVersion = prefs[SKIPPED_RELEASE],
+        whatsNewSeenVersion = prefs[WHATS_NEW_SEEN],
     )
     private fun <T> MutablePreferences.putOrRemove(key: Preferences.Key<T>, value: T?) {
         if (value == null) remove(key) else this[key] = value
@@ -78,5 +80,6 @@ class DataStoreSettingsRepository(private val store: DataStore<Preferences>, sco
         private val UPDATE_CHECKED_AT = longPreferencesKey("update_checked_at")
         private val LATEST_RELEASE = stringPreferencesKey("latest_release_version")
         private val SKIPPED_RELEASE = stringPreferencesKey("skipped_release_version")
+        private val WHATS_NEW_SEEN = stringPreferencesKey("whats_new_seen_version")
     }
 }

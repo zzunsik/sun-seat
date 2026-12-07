@@ -69,7 +69,8 @@ fun SunSeatNavHost(graph: AppGraph, modifier: Modifier = Modifier, navigation: S
             }
             entry<Screen.Settings> {
                 com.sunseat.app.ui.settings.SettingsRoute(graph.settings, onBack = { backStack.removeAt(backStack.lastIndex) }, onLicenses = { backStack.add(Screen.Licenses) }, onFavorites = { backStack.add(Screen.Favorites()) },
-                    updateChecker = graph.updateChecker, installedVersion = graph.installedVersionName)
+                    updateChecker = graph.updateChecker, installedVersion = graph.installedVersionName,
+                    whatsNewVersion = com.sunseat.app.domain.update.latestWhatsNew(graph.installedVersionName, com.sunseat.app.ui.update.WhatsNewNotes.versions))
             }
             entry<Screen.Licenses> {
                 com.sunseat.app.ui.settings.LicensesScreen(onBack = { backStack.removeAt(backStack.lastIndex) })

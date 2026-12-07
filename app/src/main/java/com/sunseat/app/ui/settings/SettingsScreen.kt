@@ -31,6 +31,8 @@ import com.sunseat.app.ui.components.QuietButton
 import com.sunseat.app.ui.components.SectionCard
 import com.sunseat.app.data.update.UpdateChecker
 import com.sunseat.app.ui.update.UpdateDialog
+import com.sunseat.app.ui.update.WhatsNewDialog
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.sunseat.app.ui.update.rememberReleasePageOpener
 import com.sunseat.app.ui.update.subjectParticle
 import androidx.compose.foundation.clickable
@@ -46,15 +48,20 @@ import com.sunseat.app.ui.theme.SunSeatTheme
 fun SettingsRoute(repository: SettingsRepository, onBack: () -> Unit, onLicenses: () -> Unit, modifier: Modifier = Modifier, onFavorites: () -> Unit = {},
     updateChecker: UpdateChecker? = null,
     installedVersion: String = BuildConfig.VERSION_NAME,
+    /** "바뀐 점 보기"가 보일 버전(#221). 없으면 행을 두지 않는다. */
+    whatsNewVersion: String? = null,
     model: SettingsViewModel = viewModel(factory = viewModelFactory { initializer { SettingsViewModel(repository, updateChecker) } }),
 ) {
     val settings by model.settings.collectAsStateWithLifecycle()
     val failed by model.saveError.collectAsStateWithLifecycle()
     val updateCheck by model.updateCheck.collectAsStateWithLifecycle()
     val openRelease = rememberReleasePageOpener()
+    var showWhatsNew by rememberSaveable { mutableStateOf(false) }
     SettingsScreen(settings, model::update, onBack, onLicenses, modifier, failed, onFavorites,
         updateUi = SettingsUpdateUi(installedVersion, updateCheck, onCheck = model::checkUpdate, onDismiss = model::dismissUpdateDialog,
-            onOpen = { version -> model.dismissUpdateDialog(); openRelease(version) }))
+            onOpen = { version -> model.dismissUpdateDialog(); openRelease(version) }),
+        onWhatsNew = whatsNewVersion?.let { { showWhatsNew = true } })
+    if (showWhatsNew && whatsNewVersion != null) WhatsNewDialog(whatsNewVersion, onDismiss = { showWhatsNew = false })
 }
 
 /** 설정의 새 버전 구역(#219). [installedVersion]은 "새 버전 확인" 행에 보이는 지금 버전이다(UPD-02). */
@@ -68,7 +75,7 @@ data class SettingsUpdateUi(
 
 @Composable
 fun SettingsScreen(settings: Settings, update: ((Settings) -> Settings) -> Unit, onBack: () -> Unit, onLicenses: () -> Unit, modifier: Modifier = Modifier, saveError: Boolean = false, onFavorites: () -> Unit = {},
-    updateUi: SettingsUpdateUi = SettingsUpdateUi()) {
+    updateUi: SettingsUpdateUi = SettingsUpdateUi(), onWhatsNew: (() -> Unit)? = null) {
     SettingsPage(stringResource(R.string.settings_title), onBack, modifier) {
         if (saveError) Text(stringResource(R.string.settings_save_error), color = SunSeatTheme.scheme.error)
         val themes = listOf(ChoiceOption(stringResource(R.string.settings_system)), ChoiceOption(stringResource(R.string.settings_light)), ChoiceOption(stringResource(R.string.settings_dark)))
@@ -101,6 +108,8 @@ fun SettingsScreen(settings: Settings, update: ((Settings) -> Settings) -> Unit,
         }
         SectionCard(title = stringResource(R.string.settings_info)) {
             Text(stringResource(R.string.settings_source), style = MaterialTheme.typography.bodyMedium)
+            // 업데이트 뒤 한 번 보인 바뀐 점을 언제든 다시 본다(#221). 라이선스와 같은 조용한 행동이다.
+            if (onWhatsNew != null) QuietButton(onClick = onWhatsNew, modifier = Modifier.testTag(SETTINGS_WHATS_NEW_TAG)) { Text(stringResource(R.string.settings_whats_new)) }
             QuietButton(onClick = onLicenses) { Text(stringResource(R.string.settings_licenses)) }
         }
     }
@@ -143,6 +152,7 @@ private fun UpdateCheckRow(ui: SettingsUpdateUi) {
 }
 
 const val SETTINGS_UPDATE_CHECK_TAG = "settings_update_check"
+const val SETTINGS_WHATS_NEW_TAG = "settings_whats_new"
 
 @Composable
 private fun SettingsPage(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
