@@ -139,6 +139,16 @@ class ShareCardTest {
         shot("share_card_long_huge")
     }
 
+    /** 띄어쓰기 없는 긴 이름(한 어절이 카드 폭보다 김)도 2배 글자에서 넘치거나 잘리지 않는다. */
+    @Test fun unspacedLongNameAtHugeTextIsNotClipped() {
+        val request = ResultFixtures.transitRequest.copy(
+            origin = NamedPlace("가상특별시예시구가상로123번길예시종합문화회관", ResultFixtures.transitRequest.origin.location),
+        )
+        render(request, result(ResultFixtures.transitRoute), fontScale = 2f)
+        assertNothingClipped()
+        shot("share_card_unspaced_huge")
+    }
+
     /** 노선 이름이 있는 대중교통 경로: 수단 + 노선 이름을 탄 차례대로 적는다. */
     @Test fun transitCardWithLineNames() {
         val legs = ResultFixtures.transitRoute.legs
