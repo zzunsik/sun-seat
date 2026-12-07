@@ -93,11 +93,11 @@ class ShareCardTest {
 
     @Test fun transitCardCarriesConclusionTilesRouteTimeAndAppName() {
         render(ResultFixtures.transitRequest, result(ResultFixtures.transitRoute))
-        compose.onNodeWithText("서울역 → 광화문").assertExists()
+        compose.onNodeWithText(keepWords("서울역 → 광화문")).assertExists()
         compose.onNodeWithText("11/16 09:00 출발").assertExists()
         compose.onNodeWithText("지하철 → 버스").assertExists()
         compose.onNodeWithText("햇빛 피하는 자리").assertExists()
-        compose.onNodeWithText("진행 방향 왼쪽에 앉으세요").assertExists()
+        compose.onNodeWithText(keepWords("진행 방향 왼쪽에 앉으세요")).assertExists()
         compose.onNodeWithTag("result_shade_tile", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("31분", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("24분", useUnmergedTree = true).assertExists()
@@ -111,7 +111,7 @@ class ShareCardTest {
     @Test fun carCardNamesSeatsAndMode() {
         render(ResultFixtures.carRequest, result(ResultFixtures.carRoute))
         compose.onNodeWithText("자가용").assertExists()
-        compose.onNodeWithText("뒷좌석 왼쪽에 앉으세요").assertExists()
+        compose.onNodeWithText(keepWords("뒷좌석 왼쪽에 앉으세요")).assertExists()
         assertNothingClipped()
         shot("share_card_car")
     }
@@ -137,6 +137,41 @@ class ShareCardTest {
         render(longRequest, result(ResultFixtures.mixedRoute), fontScale = 2f)
         assertNothingClipped()
         shot("share_card_long_huge")
+    }
+
+    /** 노선 이름이 있는 대중교통 경로: 수단 + 노선 이름을 탄 차례대로 적는다. */
+    @Test fun transitCardWithLineNames() {
+        val legs = ResultFixtures.transitRoute.legs
+        val named = Route(listOf(legs[0].copy(lineName = "2호선", transitStepIndex = 0), legs[1], legs[2].copy(lineName = "472", transitStepIndex = 2)))
+        render(ResultFixtures.transitRequest, result(named))
+        compose.onNodeWithText("지하철 2호선 → 버스 472").assertExists()
+        assertNothingClipped()
+        shot("share_card_transit_lines")
+    }
+
+    /** 자가용 앞유리 햇빛 알약도 결과 화면처럼 결론 카드에 남는다. */
+    @Test fun carGlareCardKeepsAheadSunPill() {
+        val r = result(ResultFixtures.carRoute, azimuth = 10.0, altitude = 10.0)
+        assertFalse(r.aheadSun.isZero)
+        render(ResultFixtures.carRequest, r)
+        compose.onNodeWithText("앞유리", substring = true).assertExists()
+        assertNothingClipped()
+        shot("share_card_car_glare")
+    }
+
+    /** 결론 문장과 긴 장소 이름은 어절 사이에서만 줄을 바꾼다(낱말 중간에서 꺾이지 않음). */
+    @Test fun longTextBreaksOnlyBetweenWords() {
+        render(longRequest, result(ResultFixtures.mixedRoute), fontScale = 2f)
+        listOf("구간마다 앉을 쪽이 달라요", longRequest.origin.name + " → " + longRequest.destination.name).map(::keepWords).forEach { text ->
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertTrue("wraps: $text", layout.lineCount > 1)
+            (0 until layout.lineCount - 1).forEach { line ->
+                val end = layout.getLineEnd(line)
+                assertTrue("line $line of \"$text\" ends between words", text[end - 1] == ' ' || text.getOrNull(end) == ' ')
+            }
+        }
     }
 
     @Test fun rideSummaryMergesSameBoardingAndLimitsNames() {
@@ -175,7 +210,7 @@ class ShareCardTest {
         assertTrue(image.height > image.width / 2)
         assertEquals(1, calls)
         // TalkBack이 읽는 병합 트리에 카드 글이 없다(clearAndSetSemantics).
-        assertEquals(0, compose.onAllNodesWithText("진행 방향 왼쪽에 앉으세요").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(keepWords("진행 방향 왼쪽에 앉으세요")).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("햇빛 좌석").fetchSemanticsNodes().size)
         val corner = image.toPixelMap()[2, 2]
         assertTrue("captured light surface: $corner", corner.red > 0.95f)

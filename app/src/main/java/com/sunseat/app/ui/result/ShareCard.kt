@@ -39,6 +39,14 @@ import java.time.format.DateTimeFormatter
 /** 공유 카드 날짜·시각: 공유 글(`shareText`)의 출발 시각과 같은 형식. */
 private val ShareTimeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d HH:mm")
 
+/**
+ * 결론 문장·장소 이름은 어절(띄어쓰기) 사이에서만 줄을 바꾼다. 글자 단위로 끊으면 "왼 / 쪽에"처럼 낱말이 갈린다(#223 디자인 리뷰).
+ * `LineBreak.WordBreak.Phrase`는 한국어에서 어절을 지키지 않아, 어절 안 글자 사이에 단어 결합 문자(U+2060)를 넣는다.
+ * 한 어절이 줄보다 길면 텍스트 엔진이 어절 안에서라도 끊으므로 잘리지 않는다. 카드는 낭독 트리에 들어가지 않는다.
+ */
+internal fun keepWords(text: String): String =
+    text.split(' ').joinToString(" ") { word -> word.codePoints().toArray().joinToString("\u2060") { String(Character.toChars(it)) } }
+
 /** 수단·노선 요약에 이름을 적는 탑승 수. 넘치면 "외 N구간"으로 줄인다. */
 private const val MAX_RIDES = 3
 
@@ -58,7 +66,7 @@ internal fun ShareCard(request: TripRequest, result: TripResult, zone: ZoneId, m
             Column(Modifier.padding(Spacing.xl), verticalArrangement = Arrangement.spacedBy(Spacing.l)) {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     Text(
-                        stringResource(R.string.share_card_route, oneLine(request.origin.name), oneLine(request.destination.name)),
+                        keepWords(stringResource(R.string.share_card_route, oneLine(request.origin.name), oneLine(request.destination.name))),
                         style = MaterialTheme.typography.titleMedium.copy(lineBreak = LineBreak.Heading),
                         color = scheme.onSurface,
                     )
@@ -82,7 +90,7 @@ internal fun ShareCard(request: TripRequest, result: TripResult, zone: ZoneId, m
                     }
                     val (res, arg) = headlineRes(context, request, result)
                     Text(
-                        if (arg != null) stringResource(res, arg) else stringResource(res),
+                        keepWords(if (arg != null) stringResource(res, arg) else stringResource(res)),
                         style = MaterialTheme.typography.headlineMedium.copy(lineBreak = LineBreak.Heading),
                         color = scheme.onSurface,
                     )
@@ -104,7 +112,7 @@ internal fun ShareCard(request: TripRequest, result: TripResult, zone: ZoneId, m
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                    Icon(SunSeatIcons.Sun, contentDescription = null, tint = SunSeatTheme.colors.sun, modifier = Modifier.size(Sizes.iconSmall))
+                    Icon(SunSeatIcons.Sun, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(Sizes.iconSmall))
                     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
                 }
             }
