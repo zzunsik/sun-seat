@@ -101,12 +101,12 @@ internal fun UpdateDialogText(skippable: Boolean) {
     }
 }
 
-private val WordLineBreak = androidx.compose.ui.text.style.LineBreak(
+internal val WordLineBreak = androidx.compose.ui.text.style.LineBreak(
     strategy = androidx.compose.ui.text.style.LineBreak.Strategy.HighQuality,
     strictness = androidx.compose.ui.text.style.LineBreak.Strictness.Normal,
     wordBreak = androidx.compose.ui.text.style.LineBreak.WordBreak.Phrase,
 )
-private val KoreanLocale = androidx.compose.ui.text.intl.LocaleList("ko-KR")
+internal val KoreanLocale = androidx.compose.ui.text.intl.LocaleList("ko-KR")
 
 @Composable
 internal fun UpdateDialogButtons(onOpen: () -> Unit, onDismiss: () -> Unit, onSkip: (() -> Unit)?) {

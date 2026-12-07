@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    업데이트 뒤 한 번 보이는 "바뀐 점"(#221). 버전마다 배열 하나를 두고 WhatsNewNotes에 버전 이름과 함께 등록한다.
+    네트워크로 받지 않는다. 한 버전은 세 줄 안팎, 한 줄에 바뀐 것 하나를 해요체로 쓴다(DESIGN 10장).
+-->
+<resources>
+    <string-array name="whats_new_0_2_0">
+        <item>색과 모양을 새로 다듬어 밖에서도 또렷하게 읽혀요.</item>
+        <item>첫 화면에서 햇빛 목적은 타일로, 출발 시각은 칩으로 골라요.</item>
+        <item>후보에 햇빛 구간 띠가, 자리 결과에 그늘·햇빛 숫자 타일이 생겼어요.</item>
+        <item>새 버전이 나오면 첫 화면에서 알려 드려요.</item>
+    </string-array>
+</resources>
