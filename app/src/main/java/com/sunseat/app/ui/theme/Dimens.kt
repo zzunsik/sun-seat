@@ -101,6 +101,9 @@ object Sizes {
     val capsuleElevation = 8.dp
     val hairline = 1.dp
 
+    /** 공유 이미지 카드 폭(#223, DESIGN 12.4). 높이는 내용을 따른다 */
+    val shareCard = 360.dp
+
     /** 알약 안쪽 세로 여백과 아이콘-글자 간격 */
     val pillVertical = 6.dp
     val pillGap = 6.dp

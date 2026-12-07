@@ -122,7 +122,7 @@ internal fun headlineRes(context: android.content.Context, request: TripRequest,
     TripAdvice.NoSun -> (if (result.onlyExcludedRides()) R.string.result_no_outdoor else R.string.result_no_sun) to null
 }
 
-private fun TripResult.onlyExcludedRides(): Boolean = legs.isNotEmpty() &&
+internal fun TripResult.onlyExcludedRides(): Boolean = legs.isNotEmpty() &&
     legs.all { it.advice in setOf(LegAdvice.Walk, LegAdvice.Underground, LegAdvice.UnknownGround) }
 
 /** 결과 화면: 결론 → (눈부심) → 해 위치 → 앉은 쪽 기준 타임라인 → 구간별. 상태 없음. */
