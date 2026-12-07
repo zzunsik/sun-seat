@@ -6,6 +6,8 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.sunseat.app.R
@@ -51,3 +53,11 @@ internal val SunSeatTypography = Typography(
     labelMedium = style(13, 16, 600),
     labelSmall = style(12, 16, 500),
 )
+
+/**
+ * 제목(결과 결론 문장·카드 제목) 줄바꿈: 균형 줄바꿈(`LineBreak.Heading`) + 어절 단위(`WordBreak.Phrase`) + 글 언어 `ko-KR`.
+ * 언어를 주지 않으면 어절 줄바꿈이 적용되지 않고 "왼 / 쪽에"처럼 음절에서 꺾인다. 한 어절이 줄보다 길면 어절 안에서라도 끊어 잘리지 않는다.
+ * docs/DESIGN.md 4.4 (#233)
+ */
+fun TextStyle.headingByWords(): TextStyle =
+    copy(lineBreak = LineBreak.Heading.copy(wordBreak = LineBreak.WordBreak.Phrase), localeList = LocaleList("ko-KR"))

@@ -49,7 +49,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
 import com.sunseat.app.ui.icons.SunSeatIcons
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -88,6 +87,7 @@ import com.sunseat.app.ui.theme.CapsuleShape
 import com.sunseat.app.ui.theme.Motion
 import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.Spacing
+import com.sunseat.app.ui.theme.headingByWords
 import com.sunseat.app.ui.theme.SunSeatTheme
 import kotlinx.coroutines.launch
 import java.time.Duration
@@ -306,6 +306,8 @@ private fun ResultContent(
     val sit = result.advice as? TripAdvice.Sit
     val noSun = result.advice == TripAdvice.NoSun
     var index = 0
+    // #233: 결론 문장·카드 제목은 어절 사이에서만 줄을 바꾼다(DESIGN 4.4).
+    val cardTitle = MaterialTheme.typography.titleMedium.headingByWords()
 
     Column(
         Modifier
@@ -328,7 +330,7 @@ private fun ResultContent(
                 val (res, arg) = headlineRes(androidx.compose.ui.platform.LocalContext.current, request, result)
                 Text(
                     if (arg != null) stringResource(res, arg) else stringResource(res),
-                    style = MaterialTheme.typography.headlineMedium.copy(lineBreak = LineBreak.Heading),
+                    style = MaterialTheme.typography.headlineMedium.headingByWords(),
                     color = scheme.onSurface,
                     modifier = Modifier.semantics { heading() },
                 )
@@ -370,7 +372,7 @@ private fun ResultContent(
         }
         if (result.glare.isNotEmpty()) {
             Stagger(shown, index++) {
-                SectionCard(title = stringResource(R.string.result_glare_title)) {
+                SectionCard(title = stringResource(R.string.result_glare_title), titleStyle = cardTitle) {
                     Text(stringResource(R.string.result_glare_detail), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                     result.glare.forEach { g ->
                         Text(
@@ -383,7 +385,7 @@ private fun ResultContent(
             }
         }
         Stagger(shown, index++) {
-            SectionCard(title = stringResource(R.string.map_title)) {
+            SectionCard(title = stringResource(R.string.map_title), titleStyle = cardTitle) {
                 com.sunseat.app.ui.map.SunSeatMap(
                     com.sunseat.app.ui.map.MapState(
                         routes = listOf(com.sunseat.app.domain.Route(result.legs.map { it.leg })),
@@ -401,7 +403,7 @@ private fun ResultContent(
                     SunPlacement.LEFT -> stringResource(R.string.result_sun_side, Side.LEFT.word())
                     SunPlacement.RIGHT -> stringResource(R.string.result_sun_side, Side.RIGHT.word())
                 }
-                SectionCard(title = title) {
+                SectionCard(title = title, titleStyle = cardTitle) {
                     if (placement == SunPlacement.AHEAD) {
                         Text(stringResource(R.string.result_sun_ahead_detail), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                     }
@@ -420,7 +422,7 @@ private fun ResultContent(
                 }
             }
             Stagger(shown, index++) {
-                SectionCard(title = stringResource(R.string.result_timeline)) {
+                SectionCard(title = stringResource(R.string.result_timeline), titleStyle = cardTitle) {
                     if (result.arrival != result.modeledArrival) Text(stringResource(R.string.result_unmodeled_time), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                     Text(stringResource(R.string.result_timeline_detail), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                     SideTimeline(
@@ -436,7 +438,7 @@ private fun ResultContent(
             }
         }
         Stagger(shown, index) {
-            SectionCard(title = stringResource(R.string.result_legs)) {
+            SectionCard(title = stringResource(R.string.result_legs), titleStyle = cardTitle) {
                 result.legs.forEachIndexed { i, leg ->
                     if (i > 0) HorizontalDivider(color = scheme.outlineVariant)
                     LegRow(leg, request.mode, result.departure, zone, actions.onSettings)

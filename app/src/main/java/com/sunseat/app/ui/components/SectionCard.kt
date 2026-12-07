@@ -13,14 +13,16 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
 
-/** 정보 카드. 옅은 surfaceContainer, 큰 모서리, 제목은 titleMedium. docs/DESIGN.md 3·4 */
+/** 정보 카드. 옅은 surfaceContainer, 큰 모서리, 제목은 titleMedium(결과 화면은 어절 줄바꿈 [titleStyle]을 준다, #233). docs/DESIGN.md 3·4 */
 @Composable
 fun SectionCard(
     modifier: Modifier = Modifier,
     title: String? = null,
+    titleStyle: TextStyle = MaterialTheme.typography.titleMedium,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -34,7 +36,7 @@ fun SectionCard(
             if (title != null) {
                 Text(
                     title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = titleStyle,
                     color = SunSeatTheme.scheme.onSurface,
                     modifier = Modifier.semantics { heading() },
                 )
