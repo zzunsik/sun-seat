@@ -45,7 +45,7 @@ export interface RouteGroup {
   readonly limiter: (env: Env) => RateLimit;
   /** 외부 API에 붙일 인증 헤더·쿼리 파라미터. 시크릿이 없으면 null(503). */
   readonly auth: (env: Env) => Auth | null;
-  /** 인증 쿼리 파라미터 이름. 앱이 보내면 403(값은 env에 있으므로 이름은 따로 둔다). */
+  /** 인증 쿼리 파라미터 이름. 허용 목록(params)과 겹치면 안 된다(테스트가 auth()의 쿼리 이름과 대조한다). */
   readonly authParams?: readonly string[];
   /** 응답 본문에서 가릴 비밀 값. */
   readonly secrets: (env: Env) => string[];
@@ -137,13 +137,10 @@ export function resolve(url: URL): Resolved {
   if (!match || !group) return { kind: "not_found" };
   const route = own(group.routes, match[2]!);
   if (!route) return { kind: "forbidden" };
-  // 게이트웨이가 붙이는 이름(고정·인증)은 허용 목록에 있어도 앱에서 받지 않는다.
-  const reserved = new Set([...Object.keys(route.fixed ?? {}), ...(group.authParams ?? [])]);
+  // 게이트웨이가 붙이는 이름(고정·인증)은 허용 목록(params)에 두지 않는다(테스트가 겹치지 않는지 본다). 그래서 앱이 보내면 403이다.
   const seen = new Set<string>();
   for (const [name, value] of url.searchParams) {
-    if (!route.params.includes(name) || reserved.has(name) || seen.has(name) || value.length > MAX_PARAM_LENGTH) {
-      return { kind: "forbidden" };
-    }
+    if (!route.params.includes(name) || seen.has(name) || value.length > MAX_PARAM_LENGTH) return { kind: "forbidden" };
     const format = route.formats && own(route.formats, name);
     if (format && !format.test(value)) return { kind: "forbidden" };
     seen.add(name);
@@ -158,7 +155,8 @@ export function resolve(url: URL): Resolved {
 /** 쿼리 문자열 뒤에 이름=값을 인코딩해 더한다. 앞 쿼리의 인코딩은 그대로 둔다. */
 function appendQuery(search: string, extra: Readonly<Record<string, string>> = {}): string {
   const added = Object.entries(extra).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
-  return [search.replace(/^\?/, ""), ...added].filter((part) => part.length > 0).join("&");
+  const kept = search.replace(/^\?/, "").split("&");
+  return [...kept, ...added].filter((part) => part.length > 0).join("&");
 }
 
 export async function handleRequest(
@@ -200,8 +198,14 @@ export async function handleRequest(
   }
   if (upstream.status >= 300 && upstream.status < 400) return errorResponse(502, "upstream_redirect");
 
-  // 본문은 작은 JSON이다. 만일 외부 API가 키를 되돌려 보내도 앱에 넘기지 않도록 가린다.
-  let body = await upstream.text();
+  // 본문은 작은 JSON이다(kma는 많아야 약 140KB). 받는 도중 끊기거나 시간이 지나면 처리 안 된 예외(1101) 대신 502로 돌려준다.
+  let body: string;
+  try {
+    body = await upstream.text();
+  } catch {
+    return errorResponse(502, "upstream_unavailable");
+  }
+  // 만일 외부 API가 키를 되돌려 보내도 앱에 넘기지 않도록 가린다.
   for (const secret of group.secrets(env)) {
     if (body.includes(secret)) body = body.split(secret).join("[redacted]");
   }

@@ -375,6 +375,11 @@ describe("배포 환경", () => {
     for (const id of ids) expect(id).toMatch(/^[1-9][0-9]*$/);
   });
 
+  it("관측 trace를 켜지 않는다(바깥 호출 주소에 든 기상청 키가 Cloudflare 관측 저장소에 남지 않게)", () => {
+    const configs = [wrangler, dev] as { observability?: { enabled?: boolean; traces?: { enabled?: boolean } } }[];
+    for (const config of configs) expect(config.observability?.traces?.enabled ?? false).toBe(false);
+  });
+
   it("묶음마다 쓰는 바인딩·시크릿이 wrangler.jsonc에 있다", async () => {
     const { env: fake } = testEnv();
     expect(GROUPS.kakao!.limiter(fake)).toBe(fake.KAKAO_RATE_LIMITER);
@@ -501,6 +506,30 @@ describe("kma 묶음", () => {
     }
     const { env } = testEnv();
     expect(Object.keys(GROUPS.kma!.auth(env)?.query ?? {})).toEqual(GROUPS.kma!.authParams);
+  });
+
+  it("앱이 끝에 &를 붙여도 빈 조각 없이 고정 파라미터를 잇는다", async () => {
+    const { env } = testEnv();
+    const up = fakeUpstream();
+    await handleRequest(get(`${OK}&`), env, up.fetcher);
+    expect(new URL(up.calls[0]!.url).search).toBe(
+      `?nx=60&ny=127&base_date=20261208&base_time=0500&pageNo=1&numOfRows=${KMA_NUM_OF_ROWS}&dataType=JSON&authKey=${KMA_KEY}`,
+    );
+  });
+
+  it("본문을 받는 도중 끊기거나 시간이 지나면 502이고 키가 나오지 않는다", async () => {
+    const { env } = testEnv();
+    for (const error of [new TypeError(`reset ${KMA_KEY}`), new DOMException(`timed out ${KMA_KEY}`, "TimeoutError")]) {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"response":'));
+          controller.error(error);
+        },
+      });
+      const res = await handleRequest(get(OK), env, fakeUpstream(() => new Response(stream, { status: 200 })).fetcher);
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({ error: "upstream_unavailable" });
+    }
   });
 
   it("상한을 넘으면 API허브를 부르지 않고 429", async () => {
