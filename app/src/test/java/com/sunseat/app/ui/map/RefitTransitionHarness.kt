@@ -53,9 +53,8 @@ internal class RefitTransitionHarness(private val compose: ComposeContentTestRul
         }
     }
 
-    /** [steps]를 차례로 적용하고 매번 [check]를 부른다. 첫 단계가 [setContent]의 화면이다. */
+    /** [steps]를 차례로 적용하고 매번 [check]를 부른다. 첫 단계는 [setContent]가 그린 화면(세로 1.0)이다. */
     fun run(steps: List<Step>, settle: () -> Unit, check: (Step) -> Unit) {
-        step = steps.first()
         for (next in steps) {
             step = next
             settle()

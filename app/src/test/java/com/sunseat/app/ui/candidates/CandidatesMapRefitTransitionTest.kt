@@ -11,6 +11,8 @@ import com.sunseat.app.ui.map.MapRefitOnMeasureKey
 import com.sunseat.app.ui.map.MapVisibleAreaKey
 import com.sunseat.app.ui.map.RefitTransitionHarness
 import com.sunseat.app.ui.map.RefitTransitionHarness.Companion.contains
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -54,6 +56,33 @@ class CandidatesMapRefitTransitionTest {
         compose.onNodeWithTag("candidates_sheet_handle", useUnmergedTree = true).performTouchInput { swipe(center, center + Offset(0f, 2000f), 600) }
         settle()
         assertTrue("back at rest", harness.map().config[MapRefitOnMeasureKey])
+    }
+
+    /**
+     * #148: 시트가 애니메이션 없이 한 번에 움직여도(시스템 애니메이션 끔, 코드의 expand·partialExpand) 시트 이동만으로는 카메라가 그대로다.
+     * 헤더가 축약 여정 바와 펼친 헤더 사이를 오가며 지도 뷰 크기가 바뀌지만, 그 변화는 시트가 기본 높이에 돌아온 프레임보다 늦게 지도에 닿는다.
+     */
+    @Test fun instantSheetJumpsLeaveTheMapContentInPlace() {
+        val harness = RefitTransitionHarness(compose)
+        val state = CandidatesState.Options(CandidatesFixtures.options.toUi(java.time.LocalDateTime.of(2026, 11, 15, 9, 0)))
+        var sheet: androidx.compose.material3.BottomSheetScaffoldState? = null
+        var scope: kotlinx.coroutines.CoroutineScope? = null
+        harness.setContent {
+            val scaffold = androidx.compose.material3.rememberBottomSheetScaffoldState()
+            sheet = scaffold; scope = androidx.compose.runtime.rememberCoroutineScope()
+            CandidatesScreen(CandidatesFixtures.transitRequest, state, CandidatesActions(), scaffoldState = scaffold)
+        }
+        settle()
+        val before = harness.map().config[MapFootprintBoxesKey]
+        repeat(2) {
+            scope!!.launch { sheet!!.bottomSheetState.expand() }
+            settle()
+            assertFalse("expanded: refit paused", harness.map().config[MapRefitOnMeasureKey])
+            scope!!.launch { sheet!!.bottomSheetState.partialExpand() }
+            settle()
+            assertTrue("back at rest: refit on", harness.map().config[MapRefitOnMeasureKey])
+            assertEquals("an instant sheet jump leaves the map content in place", before, harness.map().config[MapFootprintBoxesKey])
+        }
     }
 
     private fun transition(steps: List<RefitTransitionHarness.Step>, minChecked: Int, recreate: Boolean) {

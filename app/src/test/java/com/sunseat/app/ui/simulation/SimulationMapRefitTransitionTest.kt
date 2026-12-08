@@ -11,6 +11,7 @@ import com.sunseat.app.ui.map.RefitTransitionHarness.Companion.contains
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -58,7 +59,7 @@ class SimulationMapRefitTransitionTest {
             val area = config[MapVisibleAreaKey]
             assertTrue("$step: the screen turns refitting on (#255)", config[MapRefitOnMeasureKey])
             val vehicle = config[MapMarkBoxesKey].filter { it.first == "VEHICLE" }.map { it.second }
-            assertTrue("$step: vehicle drawn", vehicle.size == 1)
+            assertEquals("$step: vehicle drawn", 1, vehicle.size)
             // 390dp·2배 글자에서는 정보 카드가 지도 띠를 거의 다 덮어 차량 표식 높이만큼도 남지 않는다(배치 문제, 다시 맞춤과 무관). 그 단계는 건너뛴다.
             if (area.bottom - area.top >= vehicle.first().let { it.bottom - it.top }) {
                 assertTrue("$step: vehicle ${vehicle.first()} inside the visible map $area", area.contains(vehicle.first()))
