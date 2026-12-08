@@ -100,7 +100,9 @@ fun SimulationScreen(
                 SunSeatMap(MapState(routes = listOf(route), origin = request.origin, destination = request.destination,
                     cursor = cursor, followCursor = state.following, onGesture = actions.unfollow, onUnavailable = { mapUnavailable = true },
                     routeProgress = point?.routeProgress ?: 0f, showDecorations = false,
-                    padding=MapPadding(top=mapTop,bottom=Spacing.s)), Modifier.fillMaxSize())
+                    padding=MapPadding(top=mapTop,bottom=Spacing.s),
+                    // #255: 따라가기를 끈 차량 둘레 맞춤(#183)을 배율·뷰 크기·표식 크기가 바뀌면 다시 맞춘다(#247). 따라가는 동안(#146)과 사용자가 옮긴 지도는 그대로 둔다.
+                    refitOnMeasure = true), Modifier.fillMaxSize())
                 Surface(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(Spacing.s).testTag("simulation_info_card").overlay("simulation_info_card") { _, bottom -> infoCardBottom = bottom + Spacing.s },color=scheme.surface,shape=MaterialTheme.shapes.large,border=androidx.compose.foundation.BorderStroke(Sizes.hairline,scheme.outlineVariant)) {
                     Column(Modifier.padding(horizontal=Spacing.m,vertical=Spacing.s),verticalArrangement=Arrangement.spacedBy(Spacing.xs)) {
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {

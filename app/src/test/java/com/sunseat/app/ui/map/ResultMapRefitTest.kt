@@ -187,7 +187,7 @@ class ResultMapRefitTest {
     }
 
     @Test fun otherMapsKeepTheirCameraUntilCheckedOnDevice() {
-        // 다른 지도(후보 목록·입력·지도 선택·햇빛 따라가기)는 기본값(refitOnMeasure = false)으로 지금 동작(다시 맞추지 않음)을 지킨다(#247 범위 밖).
+        // 켜지 않은 지도(#255 뒤로는 지도 선택만)는 기본값(refitOnMeasure = false)으로 지금 동작(다시 맞추지 않음)을 지킨다(#247 범위 밖).
         val state = randomState(Random(2476)).copy(refitOnMeasure = MapState().refitOnMeasure)
         val v = areas[0]
         val policy = MapFitPolicy()

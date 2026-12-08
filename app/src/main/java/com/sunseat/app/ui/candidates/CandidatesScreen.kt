@@ -327,6 +327,8 @@ fun CandidatesScreen(
         }
     }
     val offset = runCatching { with(density) { scaffoldState.bottomSheetState.requireOffset().toDp() } }.getOrDefault(maxHeight - peek)
+    // #255: 시트가 기본 높이(peek)에 머무는지. 지도 다시 맞춤은 이때만 켠다(아래 mapArea).
+    val sheetAtRest = landscape || offset >= maxHeight - peek - Sizes.hairline
     // 미리보기의 지도 맞춤 행동 아래로 경로를 맞춰 출발·도착 표식이 행동에 가리지 않게 한다. 세로 비율 지도와 가로 미리보기(#144: 지도가 화면 높이 대부분)에 준다.
     // 가로(#144)는 지도가 패널에 덮이지 않고, 아래 내비게이션 바(제스처 막대)만 피한다.
     val mapPadding = com.sunseat.app.ui.map.sheetMapPadding(mapTop, mapHeight, if (landscape) mapTop + mapHeight - navigationBottom else scaffoldTop + offset)
@@ -436,6 +438,10 @@ fun CandidatesScreen(
             automaticFit = false, cameraRevision = fitRevision, fitReason = fitReason,
             fitEnabled = mapHeight - mapPadding.bottom > Sizes.mapInset * 2,
             onCameraStatus = { camera = it },
+            // #255: 맞춘 뒤 배율·뷰 크기·표식 크기가 바뀌면 다시 맞춘다(#247). 사용자가 옮긴 지도(DESIGN 12.3)는 정책이 그대로 둔다.
+            // 시트를 헤더 위로 끌면 헤더가 축약 여정 바로 바뀌어 지도 뷰 크기가 바뀐다. 그 변화는 시트 끌기라 다시 맞추지 않도록(#148)
+            // 시트가 기본 높이(peek)에 머물 때만 켠다. 헤더 전환은 지도 배치보다 한 프레임 먼저 오므로 축약 여부로는 막지 못한다.
+            refitOnMeasure = sheetAtRest,
         ), Modifier.fillMaxSize().testTag("candidate_map").semantics {
             this[com.sunseat.app.ui.map.MapCameraRevisionKey] = camera.fits
             this[CandidateMapRouteIdsKey] = mapRoutes.ids
