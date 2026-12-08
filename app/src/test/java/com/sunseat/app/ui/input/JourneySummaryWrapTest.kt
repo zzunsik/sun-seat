@@ -17,8 +17,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.Paragraph
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -112,13 +114,21 @@ class JourneySummaryWrapTest {
     }
 
     private var summaryWidth by mutableStateOf(0.dp)
+    private var summaryNames by mutableStateOf("" to "")
 
-    /** 축약 여정 글만 [width] 폭에 둔다(줄바꿈·말줄임 규칙 확인용). 다시 부르면 폭만 바꾼다. */
-    private fun summary(from: String, to: String, width: Dp, fontScale: Float = 1f) {
+    /**
+     * 축약 여정 글만 [width] 폭에 두고 "출발 → 도착" 줄의 배치를 돌려준다(줄바꿈·말줄임 규칙 확인용).
+     * 다시 부르면 같은 화면에서 이름과 폭만 바꾼다. 글자 배율은 첫 호출 값으로 고정된다.
+     */
+    private fun summary(from: String, to: String, width: Dp, fontScale: Float = 1f): TextLayoutResult {
         val first = summaryWidth == 0.dp
+        summaryNames = from to to
         summaryWidth = width
-        if (first) content(fontScale) { JourneySummary(from, to, "대중교통 · 지금 출발", Modifier.width(summaryWidth)) }
+        if (first) content(fontScale) { JourneySummary(summaryNames.first, summaryNames.second, "대중교통 · 지금 출발", Modifier.width(summaryWidth)) }
         compose.waitForIdle()
+        val layout = titleLayout(from, to)
+        assertEquals("requested width is applied", with(compose.density) { width.roundToPx() }, layout.size.width)
+        return layout
     }
 
     /** "출발 → 도착" 줄의 배치. 전체 이름으로 찾으므로 낭독 글(semantics)에 이름이 잘리거나 보이지 않는 글자가 섞이지 않았음도 함께 본다. */
@@ -133,10 +143,10 @@ class JourneySummaryWrapTest {
     private fun TextLayoutResult.lines() = (0 until lineCount).map { shown().substring(getLineStart(it), getLineEnd(it)) }
     private fun TextLayoutResult.ellipsized() = isLineEllipsized(lineCount - 1)
 
-    /** 2줄을 넘지 않고, 줄이 바뀌는 자리는 모두 띄어쓰기다. */
+    /** 2줄이고(한 줄이면 줄바꿈을 검사하지 못한다), 줄이 바뀌는 자리는 띄어쓰기다. */
     private fun assertBreaksBetweenWords(layout: TextLayoutResult) {
         val shown = layout.shown()
-        assertTrue("at most 2 lines: ${layout.lines()}", layout.lineCount <= 2)
+        assertEquals("2 lines: ${layout.lines()}", 2, layout.lineCount)
         for (line in 0 until layout.lineCount - 1) {
             val end = layout.getLineEnd(line)
             assertTrue("breaks inside a word at line $line: ${layout.lines()}", shown[end - 1].isWhitespace() || shown[end].isWhitespace())
@@ -149,8 +159,7 @@ class JourneySummaryWrapTest {
      */
     private fun assertFirstLineFull(layout: TextLayoutResult) {
         val input = layout.layoutInput
-        val measurer = TextMeasurer(input.fontFamilyResolver, input.density, input.layoutDirection)
-        fun width(text: String) = measurer.measure(text, input.style).size.width
+        fun width(text: String) = Paragraph(text, input.style, Constraints(), input.density, input.fontFamilyResolver, defaultLocaleList = LocaleList("ko-KR")).maxIntrinsicWidth
         val words = layout.shown().split(' ')
         var fit = 1
         while (fit < words.size && width(words.take(fit + 1).joinToString(" ")) <= layout.size.width) fit++
@@ -163,7 +172,6 @@ class JourneySummaryWrapTest {
         result()
         val layout = titleLayout()
         assertBreaksBetweenWords(layout)
-        assertEquals(2, layout.lineCount)
         assertEquals("first line keeps the whole first word", "국립중앙박물관", layout.lines().first().trim())
         assertTrue("the rest is ellipsized on the second line", layout.ellipsized())
         compose.onRoot().captureRoboImage("src/test/screenshots/result_journey_long_small_large_light.png")
@@ -193,9 +201,12 @@ class JourneySummaryWrapTest {
         assertFirstLineFull(layout)
     }
 
+    // 2배에서는 이슈의 첫 어절("국립중앙박물관")이 첫 줄을 꼭 채워 고치기 전에도 띄어쓰기에서 끊긴다. 첫 어절이 짧은 이름으로 본다.
     @Test fun resultCapsuleSmallHugeBreaksBetweenWords() {
-        result(fontScale = 2f)
-        assertBreaksBetweenWords(titleLayout())
+        result(fontScale = 2f, from = "서울 어린이대공원 정문", to = "강남역 신분당선")
+        val layout = titleLayout("서울 어린이대공원 정문", "강남역 신분당선")
+        assertBreaksBetweenWords(layout)
+        assertFirstLineFull(layout)
     }
 
     // 2줄 말줄임(DESIGN 5.1)은 그대로다: 2줄에 다 못 담으면 둘째 줄 끝에서 말줄임하고, 둘째 줄은 폭을 채운다.
@@ -203,10 +214,8 @@ class JourneySummaryWrapTest {
         val from = "가상구 예시동 견본 문화체육센터 정문 앞 버스 정류장"
         val to = "견본시 예시로 아주 긴 이름의 공공도서관 별관"
         for (width in listOf(200.dp, 240.dp, 280.dp, 320.dp)) {
-            summary(from, to, width)
-            val layout = titleLayout(from, to)
+            val layout = summary(from, to, width)
             assertBreaksBetweenWords(layout)
-            assertEquals("$width: ${layout.lines()}", 2, layout.lineCount)
             assertFalse("$width: first line is not ellipsized", layout.isLineEllipsized(0))
             assertTrue("$width: second line is ellipsized", layout.ellipsized())
             assertFirstLineFull(layout)
@@ -218,10 +227,8 @@ class JourneySummaryWrapTest {
 
     // 2줄에 들어가는 이름은 말줄임하지 않는다.
     @Test fun namesThatFitTwoLinesAreNotEllipsized() {
-        summary("서울역 버스환승센터", "강남역 신분당선", 200.dp)
-        val layout = titleLayout("서울역 버스환승센터", "강남역 신분당선")
+        val layout = summary("서울역 버스환승센터", "강남역 신분당선", 200.dp)
         assertBreaksBetweenWords(layout)
-        assertEquals(layout.lines().toString(), 2, layout.lineCount)
         assertFalse(layout.ellipsized())
         assertFirstLineFull(layout)
     }
@@ -237,10 +244,25 @@ class JourneySummaryWrapTest {
     // 한 어절이 줄보다 길면 어절 안에서라도 끊어 다음 줄로 잇는다(첫 줄에서 잘리지 않는다).
     @Test fun wordLongerThanLineContinuesOnNextLine() {
         val from = "견본광역시예시구문화체육센터정문앞버스정류장"
-        summary(from, "강남역", 160.dp, fontScale = 1.5f)
-        val layout = titleLayout(from, "강남역")
+        val layout = summary(from, "강남역", 160.dp, fontScale = 1.5f)
         assertEquals(2, layout.lineCount)
         assertFalse(layout.isLineEllipsized(0))
         assertTrue("first line is filled: ${layout.lines()}", layout.lines().first().length >= 4)
+    }
+
+    // 짧은 어절 뒤에 줄보다 긴 어절이 오면 띄어쓰기에서 줄을 바꾸고, 긴 어절은 둘째 줄에서 말줄임한다.
+    @Test fun shortWordThenWordLongerThanLine() {
+        val layout = summary("서울 견본광역시예시구문화체육센터정문앞버스정류장", "강남역", 160.dp, fontScale = 1.5f)
+        assertBreaksBetweenWords(layout)
+        assertEquals("서울", layout.lines().first().trim())
+        assertTrue(layout.ellipsized())
+    }
+
+    // 영문·숫자 이름도 띄어쓰기에서만 줄을 바꾼다(글 언어를 ko-KR로 줘도 같다).
+    @Test fun latinNamesBreakBetweenWords() {
+        val layout = summary("Seoul Station Bus Transfer Center 2", "Gangnam Station Exit 11", 200.dp)
+        assertBreaksBetweenWords(layout)
+        assertTrue(layout.ellipsized())
+        assertFirstLineFull(layout)
     }
 }
