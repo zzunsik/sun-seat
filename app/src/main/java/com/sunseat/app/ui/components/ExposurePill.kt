@@ -58,4 +58,7 @@ fun ExposurePill(
 private fun pillHorizontalPadding(compact: Boolean): Dp = if (compact) Spacing.s else Spacing.m
 
 /** 알약에서 글자 외 폭(아이콘 + 간격 + 좌우 여백). 그리는 값과 같은 출처를 쓴다(해 방향 도식의 아이콘 빼기 판단, #243). */
-internal fun exposurePillIconChrome(compact: Boolean = false): Dp = Sizes.iconSmall + Sizes.pillGap + pillHorizontalPadding(compact) * 2
+internal fun exposurePillIconChrome(compact: Boolean = false): Dp = Sizes.iconSmall + Sizes.pillGap + exposurePillTextChrome(compact)
+
+/** 아이콘을 뺀 알약에서 글자 외 폭(좌우 여백). 해 방향 도식이 라벨을 옆에 둘지 아래로 옮길지 판단할 때 쓴다(#252). */
+internal fun exposurePillTextChrome(compact: Boolean = false): Dp = pillHorizontalPadding(compact) * 2
