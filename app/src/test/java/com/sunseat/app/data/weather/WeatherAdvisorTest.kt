@@ -33,6 +33,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import mockwebserver3.MockWebServer
 import org.junit.After
@@ -195,6 +196,98 @@ class WeatherAdvisorTest {
         block = false
         assertEquals(WeatherNotice.CLOUDY, advisor.weather(seoulOnly).notice(0))
         assertEquals(2, api.calls.size)
+    }
+
+    // ---- 처음 요청한 쪽이 취소될 때 함께 기다리던 쪽(#274) ----
+
+    private val seoulRide = result(leg(Mode.BUS, 60, seoulA) to LegAdvice.Sit(Side.LEFT))
+
+    /** 첫 호출은 끝나지 않고(취소될 때까지 기다림), 그다음 호출부터 [slots]를 준다. */
+    private fun firstCallHangs(started: CompletableDeferred<Unit>) = FakeApi { _, _ ->
+        if (started.complete(Unit)) CompletableDeferred<Unit>().await()
+        ApiResult.Success(slots)
+    }
+
+    @Test fun aWaiterStillGetsTheForecastWhenTheFirstCallerIsCancelled() = runBlocking<Unit> {
+        withTimeout(5_000) {
+            val started = CompletableDeferred<Unit>()
+            val api = firstCallHangs(started)
+            val advisor = WeatherAdvisor(api) { departure }
+            val first = launch { advisor.weather(seoulRide) }
+            started.await()
+            val waiter = async { advisor.weather(seoulRide) }
+            repeat(5) { yield() } // 기다리던 쪽이 첫 요청에 붙는다
+            assertEquals(1, api.calls.size)
+            first.cancel()
+            first.join()
+            assertEquals(WeatherNotice.CLOUDY, waiter.await().notice(0))
+            assertEquals(2, api.calls.size) // 취소 한 번에 다시 부르는 것은 한 번
+            advisor.weather(seoulRide)
+            assertEquals(2, api.calls.size) // 다시 받은 예보는 기억한다
+        }
+    }
+
+    @Test fun manyWaitersShareOneRetryAfterTheFirstCallerIsCancelled() = runBlocking<Unit> {
+        withTimeout(5_000) {
+            val started = CompletableDeferred<Unit>()
+            val api = firstCallHangs(started)
+            val advisor = WeatherAdvisor(api) { departure }
+            val first = launch { advisor.weather(seoulRide) }
+            started.await()
+            val waiters = List(4) { async { advisor.weather(seoulRide) } }
+            repeat(5) { yield() }
+            first.cancel()
+            first.join()
+            assertEquals(List(4) { WeatherNotice.CLOUDY }, waiters.awaitAll().map { it.notice(0) })
+            assertEquals(2, api.calls.size) // 기다리던 쪽이 넷이어도 다시 부르는 것은 한 번(kma 묶음 IP당 60초 12회)
+        }
+    }
+
+    @Test fun whenTheRetryingWaiterIsCancelledTooTheNextWaiterCallsAgain() = runBlocking<Unit> {
+        withTimeout(5_000) {
+            // 호출마다 따로 열어 주는 문. n번째 호출은 gates[n]이 열릴 때까지 기다린다.
+            val gates = List(3) { CompletableDeferred<Unit>() }
+            val entered = List(3) { CompletableDeferred<Unit>() }
+            lateinit var api: FakeApi
+            api = FakeApi { _, _ ->
+                val n = api.calls.size - 1
+                entered[n].complete(Unit)
+                gates[n].await()
+                ApiResult.Success(slots)
+            }
+            val advisor = WeatherAdvisor(api) { departure }
+            val first = launch { advisor.weather(seoulRide) }
+            entered[0].await()
+            val second = async { advisor.weather(seoulRide) }
+            val third = async { advisor.weather(seoulRide) }
+            repeat(5) { yield() }
+            first.cancel()
+            entered[1].await() // 기다리던 쪽 하나(second)가 다시 부르고, 남은 쪽은 그 호출에 붙는다
+            repeat(5) { yield() }
+            assertEquals(2, api.calls.size)
+            second.cancel()
+            entered[2].await() // 그쪽도 취소되면 남은 쪽이 다시 부른다
+            gates[2].complete(Unit)
+            assertEquals(WeatherNotice.CLOUDY, third.await().notice(0))
+            assertTrue(second.isCancelled)
+            assertEquals(3, api.calls.size) // 취소 두 번에 다시 부른 것 두 번
+        }
+    }
+
+    @Test fun aFailureIsSharedWithWaitersWithoutRetrying() = runBlocking<Unit> {
+        withTimeout(5_000) {
+            // 실패는 취소와 다르다. 기다리던 쪽은 같은 실패(안내 없음)를 받고 다시 부르지 않는다. 다음 조회에서만 다시 부른다.
+            val gate = CompletableDeferred<Unit>()
+            val api = FakeApi { _, _ -> gate.await(); ApiResult.Failure(ApiError.QUOTA_EXCEEDED, 429) }
+            val advisor = WeatherAdvisor(api) { departure }
+            val all = List(3) { async { advisor.weather(seoulRide) } }
+            repeat(5) { yield() }
+            gate.complete(Unit)
+            assertEquals(List(3) { WeatherNotice.NONE }, all.awaitAll().map { it.notice(0) })
+            assertEquals(1, api.calls.size)
+            advisor.weather(seoulRide)
+            assertEquals(2, api.calls.size)
+        }
     }
 
     @Test fun cancellingAMultiGridLookupOnManyThreadsLeavesNothingStuck() = runBlocking {
