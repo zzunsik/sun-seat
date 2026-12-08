@@ -35,12 +35,14 @@ class FollowRefitTest {
         labelWidth = { stop -> dp((stop.lines.firstOrNull()?.length ?: 2) * 8f * fontScale + 12f) },
     )
 
-    /** 출발에서 도착까지 정류장 몇 개를 지나는 탑승 경로. */
+    /**
+     * 출발에서 도착까지 정류장 몇 개를 지나는 탑승 경로. 동서로 놓아 차량이 움직여도 위도가 같다: 차량 둘레 맞춤 줌은 위도에 따라 달라
+     * (Mercator) 경계에서는 이동만으로 한 단계 바뀌는데, 따라가기는 맞춘 줌을 지키는 것이 규칙이라(#146) 비교할 참 줌이 하나여야 한다.
+     */
     private fun route(random: Random): Route {
         val km = random.nextDouble(0.5, 30.0)
-        val heading = random.nextDouble(0.0, 2 * Math.PI)
         val a = LatLng(seoul.latitude + random.nextDouble(-0.05, 0.05), seoul.longitude + random.nextDouble(-0.05, 0.05))
-        val b = LatLng(a.latitude + km / 111.0 * kotlin.math.cos(heading), a.longitude + km / 111.0 * kotlin.math.sin(heading) * 1.26)
+        val b = LatLng(a.latitude, a.longitude + (if (random.nextBoolean()) km else -km) / 111.0 * 1.26)
         val stops = random.nextInt(2, 12)
         val points = (0..stops).map { i -> val t = i.toDouble() / stops; LatLng(a.latitude + (b.latitude - a.latitude) * t, a.longitude + (b.longitude - a.longitude) * t) }
         return Route(points.zipWithNext().mapIndexed { i, (p, q) ->
@@ -126,6 +128,53 @@ class FollowRefitTest {
                 assertEquals("font=$fontScale: vehicle at the visible centre y", (v.visibleTop + v.visibleBottom) / 2, y, 5f)
             }
             assertEquals(CameraMode.Following, policy.mode)
+        }
+    }
+
+    @Test fun followKeepsTheFramedZoomWhileTheMapStillReportsThePreviousCamera() {
+        // 카카오 지도는 moveCamera 직후에도 한동안 cameraPosition으로 앞 카메라를 돌려준다(에뮬레이터 로그: 줌 14로 맞춘 23ms 뒤 읽은 줌은 앞 카메라의 15).
+        // 렌더러는 그 값을 지금 카메라(input.current)로 넘기므로, 재생 프레임의 가운데 옮기기(FollowTo)가 맞춘 줌을 앞 줌으로 덮으면 안 된다.
+        // 첫 배율이 틀려 다시 맞춘 뒤(위 테스트)에도 같다: 다시 맞춘 다음 프레임에 지도는 아직 다시 맞추기 전 카메라를 알린다.
+        val random = Random(2774)
+        repeat(300) {
+            val route = route(random)
+            val v = viewport(random)
+            val firstScale = if (random.nextBoolean()) scale else MapScale(scale.worldPxAtZero * staleFactors[random.nextInt(staleFactors.size)])
+            var progress = random.nextDouble(0.0, 0.8).toFloat()
+            var state = following(route, progress)
+            // 새 지도의 첫 카메라: 차량 근처, 맞춤과 다른 줌(카카오 기본 줌 등). 지도가 알리는 카메라(reported)는 옮긴 카메라(actual)보다 한 프레임 늦다.
+            var actual = CameraPosition(state.followTarget!!, random.nextInt(6, 18))
+            var reported = actual
+            val policy = MapFitPolicy()
+            repeat(6) { frame ->
+                // 첫 프레임은 새 지도의 첫 배율, 그 뒤는 이동 끝에 다시 잰 참 배율.
+                val moved = policy.update(state, input(state, v, if (frame == 0) firstScale else scale, 1f, reported))
+                reported = actual
+                actual = moved ?: actual
+                progress = (progress + 0.05f).coerceAtMost(0.98f); state = following(route, progress)
+            }
+            val last = policy.update(state, input(state, v, scale, 1f, reported)) ?: actual
+            val case = "first=${firstScale.worldPxAtZero / scale.worldPxAtZero} viewport=$v"
+            assertFramed(last!!, state, v, case)
+            assertEquals(case, CameraMode.Following, policy.mode)
+        }
+    }
+
+    @Test fun afterAGestureTheMapCameraIsTheCurrentCamera() {
+        // 사용자가 지도를 움직이면 정책이 마지막으로 돌려준 카메라는 버린다: 그 뒤 현재 위치 가운데 두기(#68)는 사용자가 고른 줌을 지킨다.
+        val random = Random(2775)
+        repeat(100) {
+            val route = route(random)
+            val v = viewport(random)
+            val state = following(route, random.nextDouble(0.0, 0.8).toFloat())
+            val policy = MapFitPolicy()
+            val framed = policy.update(state, input(state, v, scale, 1f, null))!!
+            policy.gesture()
+            val user = framed.copy(zoom = framed.zoom - 1 - random.nextInt(3))
+            val focused = state.copy(followCursor = false, focus = MapFocus(seoul, 1))
+            val centered = policy.update(focused, input(focused, v, scale, 1f, user))!!
+            assertEquals(user.zoom, centered.zoom)
+            assertEquals(CameraMode.Centered, policy.mode)
         }
     }
 
