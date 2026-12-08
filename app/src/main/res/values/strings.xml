@@ -285,6 +285,13 @@
     <string name="simulation_title">햇빛 따라가기</string>
     <!-- 결과 화면의 햇빛 따라가기 진입 행 보조 문구(#226) -->
     <string name="result_simulation_entry_detail">출발부터 도착까지 해 움직임 보기</string>
+    <!-- 자리 결과의 날씨 안내(#263, WTH-06~08). 단정하지 않고 가능성으로 쓴다. 규칙은 docs/DESIGN.md 10장 "날씨 안내" -->
+    <string name="result_weather_cloudy">흐림 예보예요. 햇빛이 약할 수 있어요.</string>
+    <string name="result_weather_rain">비나 눈 예보예요. 햇빛이 거의 없을 수 있어요.</string>
+    <string name="result_weather_summary_cloudy_some">일부 구간에 흐림 예보가 있어요. 그 구간은 햇빛이 약할 수 있어요.</string>
+    <string name="result_weather_summary_rain_some">일부 구간에 비나 눈 예보가 있어요. 그 구간은 햇빛이 거의 없을 수 있어요.</string>
+    <string name="result_weather_summary_mixed">구간에 따라 비나 눈, 흐림 예보가 있어요. 햇빛이 약할 수 있어요.</string>
+    <string name="result_weather_source">출처: 기상청</string>
     <string name="simulation_follow">따라가기</string>
     <string name="simulation_point">%1$s · %2$s → %3$s</string>
     <string name="simulation_no_geometry">이 구간의 위치 정보가 없어요.</string>

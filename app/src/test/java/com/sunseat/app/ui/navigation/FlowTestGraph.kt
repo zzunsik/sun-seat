@@ -89,6 +89,19 @@ class FakeKakaoServer : AutoCloseable {
     }
 }
 
+/**
+ * 가짜 단기예보 API(#263). 기본은 예보를 받지 못함(안내 없음)이라 날씨와 상관없는 흐름 테스트의 화면이 바뀌지 않는다.
+ * [answer]를 바꿔 끼워 흐림·비, 지연(suspend), 실패를 만든다. 값은 직접 만든 것이다.
+ */
+class FakeForecastApi : com.sunseat.app.data.weather.ForecastApi {
+    @Volatile var calls = 0
+    @Volatile var answer: suspend (com.sunseat.app.domain.weather.KmaGrid, com.sunseat.app.domain.weather.ForecastBase) -> com.sunseat.app.data.network.ApiResult<List<com.sunseat.app.domain.weather.ForecastSlot>> =
+        { _, _ -> com.sunseat.app.data.network.ApiResult.Failure(com.sunseat.app.data.network.ApiError.NETWORK) }
+
+    override suspend fun forecast(grid: com.sunseat.app.domain.weather.KmaGrid, base: com.sunseat.app.domain.weather.ForecastBase) =
+        answer(grid, base).also { calls++ }
+}
+
 /** 흐름 테스트용 의존성. 즐겨찾기·최근 장소는 임시 폴더의 실제 DataStore 구현을 쓴다. */
 class FlowTestGraph(
     app: Application,
@@ -114,6 +127,9 @@ class FlowTestGraph(
     override val savedRoutes: com.sunseat.app.data.routes.SavedRoutesRepository = com.sunseat.app.data.routes.DataStoreSavedRoutesRepository(store("saved_routes"), scope)
     override val kakao: KakaoApis get() = server.apis
     override var clock: Clock = Clock.fixed(now, ZoneId.systemDefault())
+    /** 날씨 판정(#263): 가짜 예보 API와 이 그래프의 시각으로 만든다. */
+    val forecast = FakeForecastApi()
+    override val weather: com.sunseat.app.data.weather.WeatherAdvisor = com.sunseat.app.data.weather.WeatherAdvisor(forecast) { clock.instant() }
 
     override fun close() {
         scope.cancel()

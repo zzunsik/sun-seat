@@ -51,7 +51,7 @@ fun ResultRoute(
     destinationIsCurrentLocation: Boolean = false,
     viewModel: ResultViewModel = viewModel(
         key = request.toString() + chosen.hashCode() + ":" + calculationRevision,
-        factory = viewModelFactory { initializer { ResultViewModel(request, chosen, now = { graph.clock.instant() }, settings = graph.settings.settings) } },
+        factory = viewModelFactory { initializer { ResultViewModel(request, chosen, now = { graph.clock.instant() }, settings = graph.settings.settings, weather = graph.weather::weather) } },
     ),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()

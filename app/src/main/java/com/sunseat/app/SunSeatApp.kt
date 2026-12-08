@@ -29,6 +29,11 @@ open class AppGraph(app: Application) {
     open val locationProvider: LocationProvider by lazy { LocationProvider(app) }
     /** 경로 후보·결과의 "지금". 흐름 테스트는 고정 시각을 넣어 해 위치를 정한다. */
     open val clock: java.time.Clock get() = java.time.Clock.systemDefaultZone()
+    /**
+     * 자리 결과의 날씨 판정(#263). 같은 격자·발표분 예보를 기억하므로 앱 전체에서 객체 하나를 쓴다.
+     * 흐름 테스트는 가짜 예보 API와 고정 시각으로 바꾼다.
+     */
+    open val weather: com.sunseat.app.data.weather.WeatherAdvisor by lazy { com.sunseat.app.data.weather.WeatherAdvisor.create(now = { clock.instant() }) }
     /** 최신 릴리스 태그를 읽는 곳(#219). 흐름 테스트는 네트워크 없이 가짜로 바꾼다. */
     open val releases: com.sunseat.app.data.update.ReleaseRepository by lazy { com.sunseat.app.data.update.GitHubReleaseRepository() }
     /** 설치된 앱의 versionName. 흐름 테스트는 낮은 값을 넣어 새 버전 안내를 만든다. */
