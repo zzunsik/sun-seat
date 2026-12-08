@@ -33,6 +33,7 @@ import com.sunseat.app.data.update.UpdateChecker
 import com.sunseat.app.ui.update.UpdateDialog
 import com.sunseat.app.ui.update.WhatsNewDialog
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.sunseat.app.ui.update.rememberApkDownloadOpener
 import com.sunseat.app.ui.update.rememberReleasePageOpener
 import com.sunseat.app.ui.update.subjectParticle
 import androidx.compose.foundation.clickable
@@ -56,10 +57,12 @@ fun SettingsRoute(repository: SettingsRepository, onBack: () -> Unit, onLicenses
     val failed by model.saveError.collectAsStateWithLifecycle()
     val updateCheck by model.updateCheck.collectAsStateWithLifecycle()
     val openRelease = rememberReleasePageOpener()
+    val downloadRelease = rememberApkDownloadOpener()
     var showWhatsNew by rememberSaveable { mutableStateOf(false) }
     SettingsScreen(settings, model::update, onBack, onLicenses, modifier, failed, onFavorites,
         updateUi = SettingsUpdateUi(installedVersion, updateCheck, onCheck = model::checkUpdate, onDismiss = model::dismissUpdateDialog,
-            onOpen = { version -> model.dismissUpdateDialog(); openRelease(version) }),
+            onOpen = { version -> model.dismissUpdateDialog(); openRelease(version) },
+            onDownload = { version -> model.dismissUpdateDialog(); downloadRelease(version) }),
         onWhatsNew = whatsNewVersion?.let { { showWhatsNew = true } })
     if (showWhatsNew && whatsNewVersion != null) WhatsNewDialog(whatsNewVersion, onDismiss = { showWhatsNew = false })
 }
@@ -71,6 +74,8 @@ data class SettingsUpdateUi(
     val onCheck: () -> Unit = {},
     val onDismiss: () -> Unit = {},
     val onOpen: (String) -> Unit = {},
+    /** 그 버전의 APK 주소를 브라우저로 연다(UPD-07, #260). */
+    val onDownload: (String) -> Unit = {},
 )
 
 @Composable
@@ -148,7 +153,8 @@ private fun UpdateCheckRow(ui: SettingsUpdateUi) {
         Icon(painterResource(R.drawable.ic_ms_refresh), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium), tint = scheme.onSurface)
     }
     val available = ui.check as? UpdateCheckUi.Available
-    if (available != null && available.dialog) UpdateDialog(available.version, onOpen = { ui.onOpen(available.version) }, onDismiss = ui.onDismiss)
+    if (available != null && available.dialog) UpdateDialog(available.version, onDownload = { ui.onDownload(available.version) },
+        onOpen = { ui.onOpen(available.version) }, onDismiss = ui.onDismiss)
 }
 
 const val SETTINGS_UPDATE_CHECK_TAG = "settings_update_check"

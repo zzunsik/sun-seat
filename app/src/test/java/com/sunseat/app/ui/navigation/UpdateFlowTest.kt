@@ -78,6 +78,53 @@ class UpdateFlowTest {
         compose.onNodeWithText(text(R.string.update_dialog_open)).assertDoesNotExist()
     }
 
+    /** UPD-07(#260): "설치 파일 바로 받기"는 그 버전의 APK 주소를 브라우저로 연다. 앱이 내려받지 않는다. */
+    @Test fun downloadOpensTheApkAddressInTheBrowser() {
+        launch("v0.2.0")
+        waitUntil { hasNotice() }
+
+        compose.onNodeWithTag(UPDATE_NOTICE_TAG).performClick()
+        compose.onNodeWithText(text(R.string.update_dialog_download)).performClick()
+        compose.waitForIdle()
+
+        val opened = shadowOf(compose.activity).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, opened.action)
+        assertEquals("https://github.com/zzunsik/sun-seat/releases/download/v0.2.0/sun-seat-v0.2.0.apk", opened.dataString)
+        compose.onNodeWithText(text(R.string.update_dialog_download)).assertDoesNotExist()
+        // 받으러 간 것만으로는 건너뛰지 않는다. 설치하기 전까지 안내가 남는다.
+        compose.onNodeWithTag(UPDATE_NOTICE_TAG).assertExists()
+    }
+
+    /** 설정에서 직접 확인한 대화상자에도 "설치 파일 바로 받기"와 릴리스 페이지 열기가 함께 있다(#260). */
+    @Test fun settingsCheckOffersTheApkAndTheReleasePage() {
+        launch("v0.2.0", Settings(updateCheckEnabled = false))
+        compose.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
+        compose.onNodeWithTag(SETTINGS_UPDATE_CHECK_TAG).performScrollTo().performClick()
+        waitUntil { compose.onAllNodesWithText(text(R.string.update_dialog_download)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(text(R.string.update_dialog_open)).assertExists()
+        compose.onNodeWithText(text(R.string.update_dialog_skip)).assertDoesNotExist()
+
+        compose.onNodeWithText(text(R.string.update_dialog_download)).performClick()
+        compose.waitForIdle()
+        val opened = shadowOf(compose.activity).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, opened.action)
+        assertEquals("https://github.com/zzunsik/sun-seat/releases/download/v0.2.0/sun-seat-v0.2.0.apk", opened.dataString)
+        compose.onNodeWithText(text(R.string.update_dialog_download)).assertDoesNotExist()
+    }
+
+    @Test fun settingsCheckCanStillOpenTheReleasePage() {
+        launch("v0.2.0", Settings(updateCheckEnabled = false))
+        compose.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
+        compose.onNodeWithTag(SETTINGS_UPDATE_CHECK_TAG).performScrollTo().performClick()
+        waitUntil { compose.onAllNodesWithText(text(R.string.update_dialog_open)).fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onNodeWithText(text(R.string.update_dialog_open)).performClick()
+        compose.waitForIdle()
+        val opened = shadowOf(compose.activity).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, opened.action)
+        assertEquals("https://github.com/zzunsik/sun-seat/releases/tag/v0.2.0", opened.dataString)
+    }
+
     @Test fun skippingAVersionHidesItForGood() {
         val graph = launch("v0.2.0")
         waitUntil { hasNotice() }
