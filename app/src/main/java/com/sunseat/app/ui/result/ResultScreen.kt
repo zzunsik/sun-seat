@@ -5,6 +5,9 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,6 +68,8 @@ import com.sunseat.app.domain.TravelMode
 import com.sunseat.app.domain.TripAdvice
 import com.sunseat.app.domain.TripRequest
 import com.sunseat.app.domain.TripResult
+import com.sunseat.app.domain.weather.TripWeather
+import com.sunseat.app.domain.weather.WeatherNotice
 import com.sunseat.app.ui.components.ChoiceGroup
 import com.sunseat.app.ui.components.ChoiceOption
 import com.sunseat.app.ui.components.DiagramSun
@@ -158,7 +163,7 @@ fun ResultScreen(
             if (result == null) {
                 Loading(insets.calculateTopPadding(), animateIn)
             } else {
-                ResultContent(request, result, actions, animateIn, zone, topPadding, bottomPadding, routeSaved)
+                ResultContent(request, result, actions, animateIn, zone, topPadding, bottomPadding, routeSaved, state.weather)
             }
 
             FloatingCapsule(
@@ -291,6 +296,7 @@ private fun ResultContent(
     topPadding: Dp,
     bottomPadding: Dp,
     routeSaved: Boolean? = null,
+    weather: TripWeather? = null,
 ) {
     val scheme = SunSeatTheme.scheme
     val reduce = SunSeatTheme.reduceMotion || !animateIn
@@ -367,6 +373,8 @@ private fun ResultContent(
                         if (!result.aheadSun.isZero) {
                             ExposurePill(Exposure.Sun, stringResource(R.string.result_ahead_sun, formatDuration(result.aheadSun)))
                         }
+                        // #263: 날씨 안내는 결론·숫자 타일 아래에 늦게 붙는다. 위쪽은 밀리지 않고 아래 묶음만 내려간다(DESIGN 12.4).
+                        WeatherSummaryAppear(result, weather, reduce)
                         ChoiceGroup(
                             label = stringResource(R.string.common_sun),
                             options = listOf(ChoiceOption(stringResource(R.string.input_goal_avoid)), ChoiceOption(stringResource(R.string.input_goal_seek))),
@@ -452,9 +460,16 @@ private fun ResultContent(
         }
         Stagger(shown, index) {
             SectionCard(title = stringResource(R.string.result_legs), titleStyle = cardTitle) {
+                // #263: 자리 추천 구간이 둘 이상일 때만 구간마다 날씨 안내를 두고, 출처는 묶음 끝에 한 번 둔다.
+                val legWeather = weather?.takeIf { showLegWeather(result, it) }
                 result.legs.forEachIndexed { i, leg ->
                     if (i > 0) HorizontalDivider(color = scheme.outlineVariant)
-                    LegRow(leg, request.mode, result.departure, zone, actions.onSettings)
+                    LegRow(leg, request.mode, result.departure, zone, actions.onSettings, legWeather?.notice(leg.index) ?: WeatherNotice.NONE)
+                }
+                // 출처는 마지막 구간이 아니라 묶음 전체의 각주로 읽히게 구분선 아래에 둔다(디자인 리뷰).
+                if (legWeather != null) {
+                    HorizontalDivider(color = scheme.outlineVariant)
+                    WeatherSource(Modifier.testTag("result_legs_weather_source"))
                 }
             }
         }
@@ -558,7 +573,7 @@ private fun SimulationEntryRow(onClick: () -> Unit, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: ZoneId, onSettings: () -> Unit) {
+private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: ZoneId, onSettings: () -> Unit, weather: WeatherNotice = WeatherNotice.NONE) {
     val scheme = SunSeatTheme.scheme
     // 구간 설명 글은 어절 사이에서만 줄을 바꾼다. docs/DESIGN.md 4.4 (#254)
     val legNote = MaterialTheme.typography.bodySmall.bodyByWords()
@@ -592,6 +607,7 @@ private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: Z
                     color = scheme.onSurfaceVariant,
                 )
                 if (!leg.aheadSun.isZero) ExposurePill(Exposure.Sun, stringResource(R.string.result_ahead_sun, formatDuration(leg.aheadSun)))
+                LegWeatherLine(weather, leg.index)
             }
             is LegAdvice.Sit -> {
                 val subway = leg.leg.mode == Mode.SUBWAY
@@ -605,6 +621,8 @@ private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: Z
                 val got = leg.followedSun ?: leg.sun(a.side)
                 if (got.isZero) ExposurePill(Exposure.Shade, stringResource(R.string.result_leg_shade))
                 else ExposurePill(Exposure.Sun, stringResource(R.string.result_leg_sun, formatDuration(got)))
+                // #263: 구간 결론(노출 알약) 바로 아래. 버스·지하철 모두 "구간 결론 → 날씨 → 세부" 순서다.
+                LegWeatherLine(weather, leg.index)
                 if (subway) {
                     QuietButton(onClick = onSettings) { Text(stringResource(R.string.settings_bench_change)) }
                     listOf(Side.LEFT, Side.RIGHT).forEach { side ->
@@ -676,6 +694,20 @@ internal fun ticks(departure: Instant, arrival: Instant, zone: ZoneId): List<Tic
     }
     out += Tick(1f, arrival.atZone(zone).format(TimeFormat))
     return out
+}
+
+/** 결론 카드의 날씨 안내 줄. 예보가 늦게 오면 펼치며 나타난다(움직임 줄이기면 바로). 안내가 없으면 자리를 차지하지 않는다. */
+@Composable
+private fun WeatherSummaryAppear(result: TripResult, weather: TripWeather?, reduce: Boolean) {
+    val visible = weather != null && weatherSummaryRes(result, weather) != null
+    // 사라질 때는 움직이지 않는다. 결과가 바뀌면 앞선 안내가 한 프레임도 남지 않는다.
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (reduce) EnterTransition.None else fadeIn(Motion.enterFade(0)) + expandVertically(Motion.enterExpand()),
+        exit = ExitTransition.None,
+    ) {
+        if (weather != null) WeatherSummaryLine(result, weather)
+    }
 }
 
 @Composable

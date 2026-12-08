@@ -16,7 +16,7 @@ sun-seat 앱이 외부 API를 부를 때 거치는 Cloudflare Workers입니다(#
 | `GET /kakao/navi/directions` | `https://apis-navi.kakaomobility.com/v1/directions` | **origin**, **destination** |
 | `GET /kma/vilage-fcst` | `https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getVilageFcst` | **nx**, **ny**(숫자 1~3자리), **base_date**(숫자 8자리), **base_time**(숫자 4자리) |
 
-앱이 쓰는 경로·파라미터만 허용합니다. 앱에서 경로나 파라미터를 바꾸면 이 표와 `GROUPS`도 같은 PR에서 함께 바꿉니다(배포 순서는 아래 "앱과 게이트웨이를 함께 바꿀 때"). `kakao` 묶음은 둘이 어긋나면 앱 단위 테스트(`KakaoApisTest`)가 실패합니다. `kma` 묶음을 부르는 앱 코드는 #262에서 붙입니다.
+앱이 쓰는 경로·파라미터만 허용합니다. 앱에서 경로나 파라미터를 바꾸면 이 표와 `GROUPS`도 같은 PR에서 함께 바꿉니다(배포 순서는 아래 "앱과 게이트웨이를 함께 바꿀 때"). `kakao` 묶음은 둘이 어긋나면 앱 단위 테스트(`KakaoApisTest`)가 실패합니다. `kma` 묶음은 앱의 `WeatherAdvisor`(`data/weather`, #262)가 부르고, 자리 결과 화면에 들어올 때 탑승 구간마다 한 번씩 씁니다(같은 격자·발표분은 한 번, #263).
 
 | 요청 | 응답 |
 |---|---|

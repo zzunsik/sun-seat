@@ -25,7 +25,7 @@ JDK 25와 Android SDK(platform 37.2)가 필요합니다. Android Studio는 없�
    KAKAO_NATIVE_APP_KEY=<카카오 네이티브 앱 키>
    ```
 
-   - `SUNSEAT_API_BASE_URL_DEBUG`·`SUNSEAT_API_BASE_URL_RELEASE`: 앱 API 게이트웨이(`workers/api`, Cloudflare Workers) 주소입니다. 디버그 빌드는 개발 게이트웨이(`api-dev`), 릴리스 빌드는 운영 게이트웨이(`api`)를 부릅니다(#191). 장소 검색·지도에서 위치 고르기·대중교통·자동차 경로는 모두 이 서버를 거쳐 카카오 REST API를 부릅니다. 카카오 REST API 키는 게이트웨이의 시크릿에만 두고 앱(APK)에는 넣지 않습니다(#189). 예전 이름 `SUNSEAT_API_BASE_URL` 한 줄만 있으면 두 빌드가 그 주소를 씁니다. 게이트웨이는 `develop`·`main`에 머지되면 자동 배포됩니다. 환경·배포 방법은 [workers/api/README.md](workers/api/README.md)에 있습니다.
+   - `SUNSEAT_API_BASE_URL_DEBUG`·`SUNSEAT_API_BASE_URL_RELEASE`: 앱 API 게이트웨이(`workers/api`, Cloudflare Workers) 주소입니다. 디버그 빌드는 개발 게이트웨이(`api-dev`), 릴리스 빌드는 운영 게이트웨이(`api`)를 부릅니다(#191). 장소 검색·지도에서 위치 고르기·대중교통·자동차 경로는 모두 이 서버를 거쳐 카카오 REST API를 부르고, 자리 결과의 날씨 안내는 같은 서버를 거쳐 기상청 단기예보를 부릅니다(#263). 카카오 REST API 키는 게이트웨이의 시크릿에만 두고 앱(APK)에는 넣지 않습니다(#189). 예전 이름 `SUNSEAT_API_BASE_URL` 한 줄만 있으면 두 빌드가 그 주소를 씁니다. 게이트웨이는 `develop`·`main`에 머지되면 자동 배포됩니다. 환경·배포 방법은 [workers/api/README.md](workers/api/README.md)에 있습니다.
    - `KAKAO_NATIVE_APP_KEY`: 지도 SDK 키입니다. 받는 방법은 아래 "카카오 지도 설정"에 있습니다.
 
    값이 없어도 빌드는 됩니다. 주소가 없으면 장소 검색·경로 찾기가, 네이티브 앱 키가 없으면 지도가 동작하지 않고 안내가 나옵니다. 예전의 `KAKAO_REST_API_KEY`는 더 이상 읽지 않습니다. 남아 있으면 빌드가 경고하니 지웁니다.
@@ -178,6 +178,8 @@ RELEASE_KEY_PASSWORD=<키 비밀번호>
 | `app/src/test/resources/kakao/*.json` | 직접 만든 예시 응답. 실제 API 응답이 아님 |
 
 경로·장소 정보는 실행 중에 앱 API 게이트웨이를 거쳐 카카오 API에서 받아 오며 저장소에 넣지 않습니다. 게이트웨이는 응답을 저장하지 않고 그대로 전달합니다.
+
+자리 결과의 날씨 안내(흐림·비 예보)는 결과 화면에 들어올 때 앱 API 게이트웨이를 거쳐 기상청 단기예보(API허브)에서 받습니다. 앱은 탑승 구간의 승차 지점을 기기 안에서 5km 격자 번호로 바꿔 격자 번호와 발표 시각만 보내고, 받은 하늘 상태·강수 형태는 앱이 켜져 있는 동안 메모리에만 둡니다. 안내가 보이는 곳에는 "출처: 기상청"을 함께 적습니다. 예보를 받지 못하면 안내만 빠지고 추천은 그대로입니다. 요구사항은 [docs/requirements.md](docs/requirements.md) "날씨 안내"에 있습니다.
 
 ## 글꼴
 
