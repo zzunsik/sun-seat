@@ -113,13 +113,13 @@ class ResultSeatNoteWrapTest {
     // 기준 이미지 result_mixed_full_light와 같은 입력: 버스(서울역 → 시청) + 지하철.
     @Test fun mixedBusNoteDefaultScale() {
         renderResult(ResultFixtures.mixedRoute, 90.0, 20.0, 1f)
-        assertNotesBreakBetweenWords("좌석 배치는 버스마다 달라요")
+        assertNotesBreakBetweenWords("좌석 배치는 버스마다 달라요", "차 폭을 건너와", "자리가 없으면", "도보 · 자리 추천 없음")
     }
 
     @Config(qualifiers = "w320dp-h2600dp-xxhdpi")
     @Test fun mixedBusNoteSmallLarge() {
         renderResult(ResultFixtures.mixedRoute, 90.0, 20.0, 1.5f)
-        assertNotesBreakBetweenWords("좌석 배치는 버스마다 달라요")
+        assertNotesBreakBetweenWords("좌석 배치는 버스마다 달라요", "차 폭을 건너와", "자리가 없으면", "도보 · 자리 추천 없음")
     }
 
     // 서울역 → 광화문(지하철 + 버스). 기준 이미지 result_transit_full_light에서 지하철 안내가 "자리 선호 / 는"으로 꺾였다.
@@ -143,5 +143,22 @@ class ResultSeatNoteWrapTest {
     @Test fun taxiNotesSmallLarge() {
         renderTaxi(1.5f)
         assertNotesBreakBetweenWords("오른쪽 문으로 타고")
+    }
+
+    /** 지하 구간·지상 여부를 모르는 구간의 추천 제외 안내. */
+    private val groundRoute = Route(listOf(
+        Leg(Mode.SUBWAY, listOf(LatLng(37.50, 127.0), LatLng(37.55, 127.0)), Duration.ofMinutes(12), "서울역", "시청", GroundLevel.BELOW),
+        Leg(Mode.SUBWAY, listOf(LatLng(37.55, 127.0), LatLng(37.60, 127.0)), Duration.ofMinutes(12), "시청", "광화문", GroundLevel.UNKNOWN),
+    ))
+
+    @Test fun groundNotesDefaultScale() {
+        renderResult(groundRoute, 90.0, 20.0, 1f)
+        assertNotesBreakBetweenWords("지하 구간 · 자리 추천", "지상 여부를 확인할 수 없어")
+    }
+
+    @Config(qualifiers = "w320dp-h2600dp-xxhdpi")
+    @Test fun groundNotesSmallLarge() {
+        renderResult(groundRoute, 90.0, 20.0, 1.5f)
+        assertNotesBreakBetweenWords("지하 구간 · 자리 추천", "지상 여부를 확인할 수 없어")
     }
 }
