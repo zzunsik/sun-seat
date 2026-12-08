@@ -157,4 +157,11 @@ else echo "FAIL 흐름 8 실패 줄: 넣으려던·들어간 글자 없음"; gre
 if [ "$(inputs)" = 3 ]; then echo "ok   흐름 8: 다시 넣기는 세 번까지"
 else echo "FAIL 흐름 8 다시 넣기 횟수: $(inputs)번(기대 3)"; fails=$((fails + 1)); fi
 
+# 검색 칸에 포커스가 가지 않으면 칸을 한 번 누른 뒤 넣고, 포커스 없이 넣었다고 적는다.
+sed 's/focused="true"/focused="false"/' "$work/search.xml" > "$work/search-unfocused.xml"
+run "흐름 8: 검색 칸에 포커스가 없으면 칸을 누른 뒤 넣는다" 1 "" FAKE_SCREEN="$work/search-unfocused.xml" FAKE_RESULTS_NEED_FULL=1 -- --flows 8
+if grep -q 'input tap 540 1250' "$work/adb.log" && grep -qF "검색 칸에 포커스가 가지 않은 채 넣는다" "$work/stdout" && ! grep -qF "도착지(강남역)를 넣었다" "$work/stdout"; then
+  echo "ok   흐름 8: 포커스 없는 검색 칸을 눌러 보고, 포커스 없이 넣었다고 적는다"
+else echo "FAIL 흐름 8 포커스: 칸 누름·포커스 없음 기록·검색어 입력 중 빠진 것이 있다"; grep -F '[FAIL]' "$work/stdout" | sed 's/^/    /'; fails=$((fails + 1)); fi
+
 if [ "$fails" = 0 ]; then echo "device-smoke 자체 테스트 통과"; else echo "device-smoke 자체 테스트 실패 $fails건"; exit 1; fi

@@ -269,19 +269,30 @@ search_focused() { awk -F'\t' '$9 == "android.widget.EditText" && $10 == "true" 
 # #266: 기기에서 `input text`의 뒤쪽 글자가 칸에 닿지 않은 적이 있다(`Gang`, `Gangnam Stati`, 흐름 8). 칸에 포커스가 간 뒤
 # 넣고, 칸의 글자를 읽어 검색어와 다르면 지우고 다시 넣는다(세 번까지). 끝내 다르면 input_problem에 넣으려던 글자와 들어간 글자를 남긴다.
 input_problem=""
+clear_search() { # 칸 글자 수: 끝으로 가서 그만큼(+2) 지운다
+  local keys=(KEYCODE_MOVE_END) k
+  for (( k = 0; k < $1 + 2; k++ )); do keys+=(KEYCODE_DEL); done
+  sh_ input keyevent "${keys[@]}"
+}
 type_query() { # 검색어
-  local try got="" i
+  local try got="" prev i focused=1
   for i in 1 2 3 4 5; do dump; search_focused && break; [ $i = 2 ] && { local box; box=$(search_box) && tap "$box"; }; sleep 1; done
   search_box >/dev/null || { input_problem="검색 칸(EditText)이 화면에 없다"; return 1; }
+  search_focused || { focused=0; note "검색 칸에 포커스가 가지 않은 채 넣는다"; }
   for try in 1 2 3; do
-    got=$(search_text)
-    # 앞 검색어가 남아 있으면(장소를 바꾸는 검색은 지금 이름으로 열린다) 끝으로 가서 지운다
-    [ -n "$got" ] && sh_ input keyevent KEYCODE_MOVE_END $(printf 'KEYCODE_DEL %.0s' $(seq $(( ${#got} + 2 ))))
+    dump; got=$(search_text)
+    # 앞 검색어가 남아 있으면(장소를 바꾸는 검색은 지금 이름으로 열린다) 지운다
+    if [ -n "$got" ]; then
+      clear_search ${#got}; dump; got=$(search_text)
+      [ -z "$got" ] || note "검색 칸을 다 지우지 못했다(남은 글자 '$got')"
+    fi
     sh_ input text "${1// /%s}"
-    for i in 1 2 3; do dump; got=$(search_text); [ "$got" = "$1" ] && return 0; sleep 1; done
+    # 칸 글자가 검색어와 같으면 끝. 다르면 두 번 잇달아 같은 글자를 읽을 때까지(늦게 반영되는 글자를 기다린다) 최대 5번 본다.
+    prev=$'\n'
+    for i in 1 2 3 4 5; do dump; got=$(search_text); [ "$got" = "$1" ] && return 0; [ "$got" = "$prev" ] && break; prev=$got; sleep 1; done
     note "검색어가 다르게 들어갔다($try번째): 넣으려던 글자 '$1', 들어간 글자 '$got'$([ $try -lt 3 ] && echo ' — 지우고 다시 넣는다')"
   done
-  input_problem="넣으려던 글자 '$1', 들어간 글자 '$got'(3번 넣음)"
+  input_problem="넣으려던 글자 '$1', 들어간 글자 '$got'(3번 넣음$([ $focused = 0 ] && echo ', 검색 칸 포커스 없음'))"
   return 1
 }
 pick_place() { # 필드 라벨 검색어 고를 글자(정규식)
@@ -497,6 +508,7 @@ fi
 # ---------- 흐름 8: 지도에서 위치 선택 ----------
 if want 8; then
   begin 8 "지도에서 위치 선택 열기·선택(#85)"
+  input_problem=""
   set_setting font_scale "$orig_font"; set_setting user_rotation 0
   if launch && pick_place 도착 "$DEST_QUERY" "$DEST_PICK" && wait_id journey_header 10; then
     dump; before=$(field_value 도착)
