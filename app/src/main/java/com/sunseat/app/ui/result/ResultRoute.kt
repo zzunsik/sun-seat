@@ -13,6 +13,9 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -52,7 +55,7 @@ fun ResultRoute(
     originIsCurrentLocation: Boolean = false,
     destinationIsCurrentLocation: Boolean = false,
     viewModel: ResultViewModel = viewModel(
-        key = request.toString() + chosen.hashCode() + ":" + calculationRevision,
+        viewModelStoreOwner = viewModel { ResultSlot() }.owner(request.toString() + chosen.hashCode() + ":" + calculationRevision),
         factory = viewModelFactory { initializer { ResultViewModel(request, chosen, now = { graph.clock.instant() }, settings = graph.settings.settings, weather = graph.weather::weather) } },
     ),
 ) {
@@ -98,6 +101,29 @@ fun ResultRoute(
             }
         }
     }
+}
+
+/**
+ * 결과 화면 항목의 결과 ViewModel 자리(#273). 지금 키(여정·경로·계산 revision)의 [ResultViewModel] 하나만 담는다.
+ * 출발 시각을 바꿔 키가 달라지면 앞 키의 ViewModel을 바로 정리해 그 계산·설정 구독·날씨 요청을 멈춘다.
+ * 이 자리는 내비게이션 항목의 ViewModelStore에 있어 화면 회전·재구성에는 그대로 남고, 결과 화면을 떠나면 함께 정리된다.
+ */
+internal class ResultSlot : ViewModel() {
+    private val store = ViewModelStore()
+    private var key: String? = null
+
+    /** [key]의 ViewModel을 담을 주인. 키가 바뀌면 앞 키의 ViewModel을 먼저 정리한다. */
+    fun owner(key: String): ViewModelStoreOwner {
+        if (key != this.key) {
+            store.clear()
+            this.key = key
+        }
+        return object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = store
+        }
+    }
+
+    override fun onCleared() = store.clear()
 }
 
 /**

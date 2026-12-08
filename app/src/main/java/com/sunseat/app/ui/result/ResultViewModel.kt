@@ -41,8 +41,8 @@ data class ResultUiState(
  * 날씨(#263, WTH-10): 결과를 상태에 넣은 뒤 따로 [weather]를 부른다. 추천은 예보를 기다리지 않는다.
  * 결과가 바뀌면 앞선 요청을 취소하고 새 결과로 다시 부른다. 예보를 볼 구간(승차 지점·시각)이 같으면
  * (피하기/받기 전환 등) 이미 받은 판정을 그대로 둔다. 늦게 온 판정은 지금 결과의 구간과 다르면 버린다.
- * 출발 시각·경로가 바뀌면 화면이 다른 키로 새 ViewModel을 만들어 새로 부르고, 화면은 새 ViewModel의 상태만 읽는다
- * (앞 ViewModel은 결과 화면을 떠날 때 정리된다). 화면 회전·재구성에서는 ViewModel이 남아 다시 부르지 않는다.
+ * 출발 시각·경로가 바뀌면 화면이 다른 키로 새 ViewModel을 만들어 새로 부르고, 화면은 새 ViewModel의 상태만 읽는다.
+ * 앞 ViewModel은 그때 바로 정리되어 계산·설정 구독·날씨 요청이 멈춘다([ResultSlot], #273). 화면 회전·재구성에서는 ViewModel이 남아 다시 부르지 않는다.
  */
 class ResultViewModel(
     private val request: TripRequest,
