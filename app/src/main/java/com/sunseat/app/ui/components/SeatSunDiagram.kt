@@ -114,6 +114,8 @@ fun SeatSunDiagram(
         val stacked = !(fitsIn(sideColumn, leftName, 0.dp, nameStyle) && fitsIn(sideColumn, rightName, 0.dp, nameStyle) &&
             stateFits(states.first) && stateFits(states.second) &&
             (recommended == null || fitsIn(sideColumn, recommendLabel, RecommendPaddingH * 2)))
+        // 아래 두 칸은 320dp에서 약 122dp라 글자 2배(Android 최대)에서도 라벨 한 어절이 들어간다. 그보다 좁은 칸은 더 옮길 곳이 없어
+        // 어절 안에서라도 줄을 바꿔 잘리지 않게 둔다(DESIGN 4.4).
         val column = if (stacked) (maxWidth - Spacing.m) / 2 else sideColumn
         val sunIcon = fitsIn(column, sunLabel, exposurePillIconChrome())
         val shadeIcon = fitsIn(column, shadeLabel, exposurePillIconChrome())

@@ -49,10 +49,13 @@ class SeatSunDiagramLayoutPropertyTest {
         val car: Boolean,
         val bus: Boolean,
         val sunVisible: Boolean,
+        /** 좌석 기준 햇빛(왼쪽, 오른쪽). 해 앞쪽이 아니면 노출 알약을 이것으로 정한다(양쪽 "햇빛"·양쪽 "그늘" 포함). */
+        val seatSun: Pair<Boolean, Boolean>? = null,
     )
 
     private var case by mutableStateOf<Case?>(null)
-    private val layouts = linkedMapOf<String, TextLayoutResult>()
+    /** 그린 라벨의 줄바꿈 결과. 같은 글자(양쪽 "햇빛")가 서로 덮지 않게 목록으로 모은다. */
+    private val layouts = mutableListOf<TextLayoutResult>()
 
     private fun start() {
         compose.setContent {
@@ -61,7 +64,7 @@ class SeatSunDiagramLayoutPropertyTest {
             key(c) {
                 CompositionLocalProvider(
                     LocalDensity provides Density(density.density, c.fontScale),
-                    LocalDiagramTextLayout provides { layouts[it.layoutInput.text.text] = it },
+                    LocalDiagramTextLayout provides { layouts += it },
                 ) {
                     SunSeatTheme {
                         SeatSunDiagram(
@@ -71,6 +74,7 @@ class SeatSunDiagramLayoutPropertyTest {
                             car = c.car,
                             bus = c.bus,
                             sunVisible = c.sunVisible,
+                            seatSun = c.seatSun,
                         )
                     }
                 }
@@ -83,10 +87,15 @@ class SeatSunDiagramLayoutPropertyTest {
         layouts.clear()
         case = c
         compose.waitForIdle()
-        assertTrue("$c: diagram labels", layouts.isNotEmpty())
-        assertTrue("$c: side names ${layouts.keys}", "왼쪽" in layouts && "오른쪽" in layouts)
-        if (c.recommended != null) assertTrue("$c: recommend label ${layouts.keys}", "추천" in layouts)
-        layouts.forEach { (text, layout) ->
+        // 같은 글자·같은 제약의 결과는 줄바꿈도 같으므로 하나로 본다. 양쪽 "햇빛"이라도 제약이 다르면 따로 본다.
+        val last = layouts.groupBy { it.layoutInput.text.text to it.layoutInput.constraints }.values.map { it.last() }
+        val texts = last.map { it.layoutInput.text.text }
+        assertTrue("$c: side names $texts", "왼쪽" in texts && "오른쪽" in texts)
+        // 노출 라벨("햇빛"·"그늘"·"비슷해요")이 빠지면 확인 없이 지나가므로 반드시 있어야 한다.
+        assertTrue("$c: exposure labels $texts", texts.count { it == "햇빛" || it == "그늘" || it == "비슷해요" } >= 1)
+        if (c.recommended != null) assertTrue("$c: recommend label $texts", "추천" in texts)
+        last.forEach { layout ->
+            val text = layout.layoutInput.text.text
             assertEquals("$c: label '$text' wraps into ${layout.lineCount} lines", 1, layout.lineCount)
             assertFalse("$c: label '$text' is ellipsized", layout.isLineEllipsized(0))
             assertFalse("$c: label '$text' overflows", layout.hasVisualOverflow)
@@ -109,6 +118,7 @@ class SeatSunDiagramLayoutPropertyTest {
                     car = car,
                     bus = !car && random.nextBoolean(),
                     sunVisible = random.nextInt(5) != 0,
+                    seatSun = if (random.nextBoolean()) null else random.nextBoolean() to random.nextBoolean(),
                 ),
             )
         }
