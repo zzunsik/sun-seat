@@ -19,6 +19,9 @@
 # 검색어는 공개 장소(서울역 → 강남역)만 쓴다. 앱의 최근 장소 목록에 이 두 곳이 남는다.
 set -uo pipefail
 [ "${BASH_VERSINFO[0]:-0}" -ge 4 ] || { echo "bash 4 이상이 필요하다(macOS 기본 /bin/bash 3.2는 안 된다. brew install bash)" >&2; exit 2; }
+# #251: awk·grep·sed가 사용자 로캘을 따르지 않게 한다. macOS awk는 문자열 ==를 로캘 정렬 규칙으로 비교해
+# en_US.UTF-8에서 "출발"과 "도착"을 같다고 본다. C 로캘은 바이트로 비교하고, 한글은 바이트 그대로 읽고 쓴다.
+export LC_ALL=C
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'   # Git Bash가 /sdcard 같은 기기 경로를 Windows 경로로 바꾸지 않게 한다
 
 PKG=com.sunseat.app

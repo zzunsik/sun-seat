@@ -15,6 +15,7 @@
 ## 준비
 
 - bash 4 이상(Linux, macOS는 `brew install bash`, Windows는 Git Bash. macOS 기본 `/bin/bash` 3.2에서는 사용법 오류로 끝난다), `adb`(PATH, `ADB` 환경 변수, 또는 `ANDROID_HOME`·기본 SDK 위치의 `platform-tools`)
+- macOS: 기본 `awk`는 문자열을 현재 로캘의 정렬 규칙으로 비교해 `en_US.UTF-8`에서 "출발"과 "도착"을 같다고 본다. 그래서 스크립트는 맨 위에서 `LC_ALL=C`를 내보내 사용자 로캘과 상관없이 바이트로 비교한다(#251). 스크립트 안의 `awk`·`grep`·`sed` 비교를 고치거나 더할 때도 이 설정을 빼지 않는다. 앞 판(#251 전)을 macOS에서 돌릴 때는 `LC_ALL=C scripts/device-smoke.sh …`로 실행한다.
 - 기기는 `adb devices`에 `device`로 보여야 한다. 스크립트는 `adb connect`·`disconnect`·`kill-server`를 쓰지 않는다. 연결은 직접 한다.
 - 잠금 화면이 없거나 풀려 있어야 한다. 꺼진 화면은 스크립트가 `KEYCODE_WAKEUP`으로 깨우고, 그래도 잠금 화면이면 아무것도 하지 않고 끝낸다(종료 코드 3).
 - 카카오 키가 들어간 debug APK(`./gradlew assembleDebug`, 키는 `local.properties`). 경로 검색·지도에 실제 카카오 서버를 쓴다.
