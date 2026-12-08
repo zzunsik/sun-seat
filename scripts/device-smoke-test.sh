@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/device-smoke.sh 자체 테스트(#225). 기기 없이 가짜 adb로 인자 해석과 흐름 시작 전 단계(설치·버전 확인)만 본다.
+# scripts/device-smoke.sh 자체 테스트(#225). 기기 없이 가짜 adb로 인자 해석, 흐름 시작 전 단계(설치·버전 확인), 준비 단계의 누름·검색어 입력(#251 #266)을 본다.
 # 흐름 판정은 실기기·에뮬레이터에서만 확인한다(docs/device-smoke.md).
 # 사용법: bash scripts/device-smoke-test.sh
 set -uo pipefail
@@ -11,6 +11,9 @@ trap 'rm -rf "$work"' EXIT
 
 # 가짜 adb. FAKE_INSTALL(ok|incompatible), FAKE_VERSION, FAKE_DEBUGGABLE(1이면 debug 빌드), FAKE_SCREEN(화면 덤프 XML 파일)으로 응답을 바꾼다.
 # 받은 명령은 $work/adb.log에 남긴다.
+# 검색 칸(#266): `input text`로 받은 글자를 $FAKE_FIELD에 이어 적고, 화면 덤프의 __TYPED__를 그 글자로 바꾼다. 누름은 칸을 비우고
+# (새 검색 화면), KEYCODE_DEL 하나가 한 글자를 지운다. FAKE_TRUNCATE=<n>이면 처음 n번의 `input text`는 앞 4글자만 들어간다(잘림 흉내).
+# FAKE_RESULTS_NEED_FULL=1이면 칸 글자가 검색어 전체일 때만 data-result 줄(검색 결과)을 보여 준다.
 cat > "$work/adb" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$FAKE_LOG"
@@ -31,7 +34,21 @@ case "$*" in
     flags="HAS_CODE ALLOW_BACKUP"; [ "${FAKE_DEBUGGABLE:-0}" = 1 ] && flags="DEBUGGABLE HAS_CODE ALLOW_BACKUP"
     printf '    versionCode=200 minSdk=26 targetSdk=37\n    versionName=%s\n    flags=[ %s ]\n' "${FAKE_VERSION:-0.2.0}" "$flags" ;;
   "shell dumpsys activity activities") echo "  topResumedActivity=ActivityRecord{1 u0 com.sunseat.app/.MainActivity t1}" ;;
-  "exec-out cat /sdcard/sunseat-smoke.xml") [ -n "${FAKE_SCREEN:-}" ] && cat "$FAKE_SCREEN" ;;
+  "shell input tap "*) : > "$FAKE_FIELD" ;;
+  "shell input text "*)
+    typed="$*"; typed=${typed#shell input text }; typed=${typed//%s/ }
+    used=$(cat "$FAKE_FIELD.cut" 2>/dev/null || echo 0)
+    if [ "$used" -lt "${FAKE_TRUNCATE:-0}" ]; then typed=${typed:0:4}; echo $((used + 1)) > "$FAKE_FIELD.cut"; fi
+    printf '%s' "$(cat "$FAKE_FIELD")$typed" > "$FAKE_FIELD" ;;
+  "shell input keyevent "*KEYCODE_DEL*)
+    field=$(cat "$FAKE_FIELD"); for k in $*; do [ "$k" = KEYCODE_DEL ] && field=${field%?}; done
+    printf '%s' "$field" > "$FAKE_FIELD" ;;
+  "exec-out cat /sdcard/sunseat-smoke.xml")
+    [ -n "${FAKE_SCREEN:-}" ] || exit 0
+    field=$(cat "$FAKE_FIELD")
+    if [ "${FAKE_RESULTS_NEED_FULL:-0}" = 1 ] && [ "$field" != "Seoul Station" ] && [ "$field" != "Gangnam Station" ]; then
+      grep -v data-result "$FAKE_SCREEN"
+    else cat "$FAKE_SCREEN"; fi | sed "s/__TYPED__/$field/" ;;
 esac
 exit 0
 EOF
@@ -45,8 +62,8 @@ run() {
   local envs=()
   while [ $# -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done
   shift
-  : > "$work/adb.log"
-  env ADB="$work/adb" FAKE_LOG="$work/adb.log" ANDROID_SERIAL= SMOKE_LOCK_DIR= SMOKE_OUT= ${envs[@]+"${envs[@]}"} \
+  : > "$work/adb.log"; : > "$work/field"; rm -f "$work/field.cut"
+  env ADB="$work/adb" FAKE_LOG="$work/adb.log" FAKE_FIELD="$work/field" ANDROID_SERIAL= SMOKE_LOCK_DIR= SMOKE_OUT= ${envs[@]+"${envs[@]}"} \
     bash "$script" -o "$work/out" "$@" >"$work/stdout" 2>"$work/stderr"
   local got=$?
   if [ "$got" != "$want" ]; then
@@ -96,7 +113,7 @@ else echo "FAIL 머리 줄: debug 빌드 표시 없음"; sed 's/^/    /' "$work/
 # #251: 준비 단계는 "출발" 칸에서 서울역을 고른 뒤 "도착" 칸을 눌러야 한다. macOS awk는 문자열 ==를 로캘 정렬 규칙으로
 # 비교해 en_US.UTF-8에서 "출발"과 "도착"을 같다고 본다. 사용자 로캘과 상관없이 두 라벨을 구분하는지 누른 좌표로 본다.
 cat > "$work/screen.xml" <<'XML'
-<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0"><node index="0" text="" resource-id="input_map" content-desc="" enabled="true" bounds="[0,0][1080,800]" /><node index="1" text="" resource-id="journey_header" content-desc="" enabled="true" bounds="[0,800][1080,1200]" /><node index="2" text="출발" resource-id="" content-desc="" enabled="true" bounds="[0,800][1080,1000]" /><node index="3" text="도착" resource-id="" content-desc="" enabled="true" bounds="[0,1000][1080,1200]" /><node index="4" text="서울역" resource-id="" content-desc="" enabled="true" bounds="[0,1300][1080,1400]" /><node index="5" text="강남역 2호선" resource-id="" content-desc="" enabled="true" bounds="[0,1500][1080,1600]" /><node index="6" text="" resource-id="candidate_0" content-desc="" enabled="true" bounds="[0,1700][1080,1900]" /></hierarchy>
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0"><node index="0" text="" resource-id="input_map" content-desc="" enabled="true" bounds="[0,0][1080,800]" /><node index="1" text="" resource-id="journey_header" content-desc="" enabled="true" bounds="[0,800][1080,1200]" /><node index="2" text="출발" resource-id="" content-desc="" enabled="true" bounds="[0,800][1080,1000]" /><node index="3" text="도착" resource-id="" content-desc="" enabled="true" bounds="[0,1000][1080,1200]" /><node index="4" text="서울역" resource-id="" content-desc="" enabled="true" bounds="[0,1300][1080,1400]" /><node index="5" text="강남역 2호선" resource-id="" content-desc="" enabled="true" bounds="[0,1500][1080,1600]" /><node index="6" text="" resource-id="candidate_0" content-desc="" enabled="true" bounds="[0,1700][1080,1900]" /><node index="7" text="__TYPED__" resource-id="" class="android.widget.EditText" content-desc="" focused="true" enabled="true" bounds="[0,1200][1080,1300]" /></hierarchy>
 XML
 # 출발 칸(540 900) → 서울역(540 1350) → 도착 칸(540 1100) → 강남역(540 1550)
 want_taps="540 900,540 1350,540 1100,540 1550"
@@ -113,5 +130,31 @@ lc_line=$(grep -n '^export LC_ALL=C$' "$script" | head -1 | cut -d: -f1)
 awk_line=$(grep -n 'awk ' "$script" | grep -v '^[0-9]*:#' | head -1 | cut -d: -f1)
 if [ -n "$lc_line" ] && [ -n "$awk_line" ] && [ "$lc_line" -lt "$awk_line" ]; then echo "ok   첫 awk 호출 앞에서 LC_ALL=C를 내보낸다"
 else echo "FAIL LC_ALL=C 고정: 'export LC_ALL=C' 줄(${lc_line:-없음})이 첫 awk 호출(${awk_line:-없음})보다 앞에 없다"; fails=$((fails + 1)); fi
+
+# #266: 흐름 8은 입력 화면에서 도착 칸에 검색어를 넣는다. 기기에서 `input text`의 뒤쪽 글자가 칸에 닿지 않아
+# (`Gang`, `Gangnam Stati`) 강남역 후보가 나오지 않은 적이 있다. 넣은 뒤 칸의 글자를 읽어 다르면 지우고 다시 넣고,
+# 끝내 다르면 넣으려던 글자와 들어간 글자를 실패 줄에 적는다. 가짜 화면은 칸 글자가 검색어 전체일 때만 후보를 보여 준다.
+cat > "$work/search.xml" <<'XML'
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">
+<node index="0" text="" resource-id="input_map" content-desc="" enabled="true" bounds="[0,0][1080,800]" />
+<node index="1" text="" resource-id="journey_header" content-desc="" enabled="true" bounds="[0,800][1080,1200]" />
+<node index="2" text="출발" resource-id="" content-desc="" enabled="true" bounds="[0,800][1080,1000]" />
+<node index="3" text="도착" resource-id="" content-desc="" enabled="true" bounds="[0,1000][1080,1200]" />
+<node index="4" text="__TYPED__" resource-id="" class="android.widget.EditText" content-desc="" focused="true" enabled="true" bounds="[0,1200][1080,1300]" />
+<node index="5" text="강남역 2호선" resource-id="" content-desc="data-result" enabled="true" bounds="[0,1500][1080,1600]" />
+</hierarchy>
+XML
+inputs() { grep -c 'input text Gangnam%sStation' "$work/adb.log"; }
+run "흐름 8: 도착 검색어가 한 번 잘리면 지우고 다시 넣는다" 1 "" FAKE_SCREEN="$work/search.xml" FAKE_RESULTS_NEED_FULL=1 FAKE_TRUNCATE=1 -- --flows 8
+if [ "$(inputs)" = 2 ] && ! grep -qF "도착지(강남역)를 넣었다" "$work/stdout"; then echo "ok   흐름 8: 잘린 검색어를 다시 넣어 강남역을 고른다"
+else echo "FAIL 흐름 8 다시 넣기: 검색어를 $(inputs)번 넣었다(기대 2), 실패 줄:"; grep -F '[FAIL]' "$work/stdout" | sed 's/^/    /'; fails=$((fails + 1)); fi
+if grep -qF "넣으려던 글자 'Gangnam Station', 들어간 글자 'Gang'" "$work/stdout"; then echo "ok   흐름 8: 다시 넣을 때 잘린 글자를 적는다"
+else echo "FAIL 흐름 8 다시 넣기: 잘린 글자 기록 없음"; fails=$((fails + 1)); fi
+
+run "흐름 8: 검색어가 계속 잘리면 넣으려던 글자와 들어간 글자를 실패 줄에 적는다" 1 "" FAKE_SCREEN="$work/search.xml" FAKE_RESULTS_NEED_FULL=1 FAKE_TRUNCATE=9 -- --flows 8
+if grep -F '[FAIL] 흐름 8' "$work/stdout" | grep -qF "넣으려던 글자 'Gangnam Station', 들어간 글자 'Gang'"; then echo "ok   흐름 8: 실패 줄에 넣으려던 글자와 들어간 글자"
+else echo "FAIL 흐름 8 실패 줄: 넣으려던·들어간 글자 없음"; grep -F '[FAIL]' "$work/stdout" | sed 's/^/    /'; fails=$((fails + 1)); fi
+if [ "$(inputs)" = 3 ]; then echo "ok   흐름 8: 다시 넣기는 세 번까지"
+else echo "FAIL 흐름 8 다시 넣기 횟수: $(inputs)번(기대 3)"; fails=$((fails + 1)); fi
 
 if [ "$fails" = 0 ]; then echo "device-smoke 자체 테스트 통과"; else echo "device-smoke 자체 테스트 실패 $fails건"; exit 1; fi

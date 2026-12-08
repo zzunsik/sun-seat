@@ -179,7 +179,7 @@ dp() { echo $(( $1 * 160 / density )); }   # px → dp
 px() { echo $(( $1 * density / 160 )); }   # dp → px
 
 # ---------- 화면 읽기 ----------
-# dump: 화면 노드를 $out/screen.tsv(아이디 글자 설명 x1 y1 x2 y2 enabled)로 만든다.
+# dump: 화면 노드를 $out/screen.tsv(아이디 글자 설명 x1 y1 x2 y2 enabled 클래스 focused)로 만든다.
 dump() {
   local i
   for i in 1 2 3 4 5 6; do
@@ -194,7 +194,7 @@ dump() {
     function attr(n,   s) { if (match($0, " " n "=\"[^\"]*\"")) { s = substr($0, RSTART + length(n) + 3, RLENGTH - length(n) - 4)
         gsub(/&#10;/, " ", s); gsub(/&quot;/, "\"", s); gsub(/&lt;/, "<", s); gsub(/&gt;/, ">", s); gsub(/&amp;/, "\\&", s); gsub(/\t/, " ", s); return s } return "" }
     /^<node / { b = attr("bounds"); gsub(/[\[\]]/, " ", b); gsub(/,/, " ", b); split(b, p, " ")
-      print attr("resource-id"), attr("text"), attr("content-desc"), p[1]+0, p[2]+0, p[3]+0, p[4]+0, attr("enabled") }' > "$out/screen.tsv"
+      print attr("resource-id"), attr("text"), attr("content-desc"), p[1]+0, p[2]+0, p[3]+0, p[4]+0, attr("enabled"), attr("class"), attr("focused") }' > "$out/screen.tsv"
 }
 # 첫 번째로 맞는 노드의 "x1 y1 x2 y2". 열 1=아이디, 2=글자, 3=설명. 없으면 빈 줄과 실패.
 find_node() { awk -F'\t' -v c="$1" -v re="$2" '$c ~ re { print $4, $5, $6, $7; f=1; exit } END { exit !f }' "$out/screen.tsv"; }
@@ -262,13 +262,36 @@ launch() {
   sh_ am start -n "$ACTIVITY" >/dev/null
   wait_id input_map 30 && wait_id journey_header 10
 }
+# 검색 칸(EditText)의 글자와 포커스. 칸이 없으면 실패.
+search_box() { awk -F'\t' '$9 == "android.widget.EditText" { print $4, $5, $6, $7; f=1; exit } END { exit !f }' "$out/screen.tsv"; }
+search_text() { awk -F'\t' '$9 == "android.widget.EditText" { print $2; exit }' "$out/screen.tsv"; }
+search_focused() { awk -F'\t' '$9 == "android.widget.EditText" && $10 == "true" { f=1; exit } END { exit !f }' "$out/screen.tsv"; }
+# #266: 기기에서 `input text`의 뒤쪽 글자가 칸에 닿지 않은 적이 있다(`Gang`, `Gangnam Stati`, 흐름 8). 칸에 포커스가 간 뒤
+# 넣고, 칸의 글자를 읽어 검색어와 다르면 지우고 다시 넣는다(세 번까지). 끝내 다르면 input_problem에 넣으려던 글자와 들어간 글자를 남긴다.
+input_problem=""
+type_query() { # 검색어
+  local try got="" i
+  for i in 1 2 3 4 5; do dump; search_focused && break; [ $i = 2 ] && { local box; box=$(search_box) && tap "$box"; }; sleep 1; done
+  search_box >/dev/null || { input_problem="검색 칸(EditText)이 화면에 없다"; return 1; }
+  for try in 1 2 3; do
+    got=$(search_text)
+    # 앞 검색어가 남아 있으면(장소를 바꾸는 검색은 지금 이름으로 열린다) 끝으로 가서 지운다
+    [ -n "$got" ] && sh_ input keyevent KEYCODE_MOVE_END $(printf 'KEYCODE_DEL %.0s' $(seq $(( ${#got} + 2 ))))
+    sh_ input text "${1// /%s}"
+    for i in 1 2 3; do dump; got=$(search_text); [ "$got" = "$1" ] && return 0; sleep 1; done
+    note "검색어가 다르게 들어갔다($try번째): 넣으려던 글자 '$1', 들어간 글자 '$got'$([ $try -lt 3 ] && echo ' — 지우고 다시 넣는다')"
+  done
+  input_problem="넣으려던 글자 '$1', 들어간 글자 '$got'(3번 넣음)"
+  return 1
+}
 pick_place() { # 필드 라벨 검색어 고를 글자(정규식)
   local b
+  input_problem=""
   dump; b=$(awk -F'\t' -v l="$1" '$2 == l { print $4, $5, $6, $7; exit }' "$out/screen.tsv")
-  [ -n "$b" ] || return 1
+  [ -n "$b" ] || { input_problem="입력 화면에 '$1' 칸이 없다"; return 1; }
   tap "$b"; sleep 2
-  sh_ input text "${2// /%s}"
-  wait_text "$3" 20 || return 1
+  type_query "$2" || return 1
+  wait_text "$3" 20 || { input_problem="'$2' 검색 결과에 고를 장소가 없다"; return 1; }
   b=$(by_text "$3"); tap "$b"; sleep 2
 }
 to_list() { # 입력 → 서울역 → 강남역 후보 목록
@@ -303,7 +326,7 @@ log "앱: $app_version (versionCode $app_code, $app_build 빌드)  흐름: $flow
 list_ok=1
 if want 1 || want 2 || want 3 || want 4 || want 5; then
   if ! to_list; then
-    list_ok=0; current=0; log "[FAIL] 준비 — 서울역 → 강남역 후보 목록에 들어가지 못했다"; cp "$out/screen.xml" "$out/setup-fail.xml" 2>/dev/null
+    list_ok=0; current=0; log "[FAIL] 준비 — 서울역 → 강남역 후보 목록에 들어가지 못했다${input_problem:+ ($input_problem)}"; cp "$out/screen.xml" "$out/setup-fail.xml" 2>/dev/null
     for f in 1 2 3 4 5; do want $f && result[$f]=FAIL; done
   fi
 fi
@@ -495,7 +518,7 @@ if want 8; then
         check "$([ -n "$after" ] && [ "$after" != "장소 검색" ] && [ "$after" != "$before" ] && echo 0 || echo 1)" "도착지가 지도에서 고른 곳으로 바뀌었다(이름은 출력하지 않음)"
       else check 1 "지도 선택 화면이 열렸다"; fi
     else check 1 "검색 화면에 '지도에서 선택'이 보인다"; fi
-  else check 1 "입력 화면에서 도착지(강남역)를 넣었다"; fi
+  else check 1 "입력 화면에서 도착지(강남역)를 넣었다${input_problem:+ ($input_problem)}"; fi
   finish "지도 선택 열기 → 핀 이동 → 도착지로 선택"
 fi
 
