@@ -107,5 +107,11 @@ for loc in en_US.UTF-8 ko_KR.UTF-8 C; do
   if [ "$taps" = "$want_taps" ]; then echo "ok   준비 단계($loc): 서울역을 고른 뒤 '출발'이 아닌 '도착' 칸을 누른다"
   else echo "FAIL 준비 단계($loc): 누른 좌표 [$taps] (기대 [$want_taps])"; fails=$((fails + 1)); fi
 done
+# 위 검사는 macOS awk에서만 고치기 전 판을 잡는다. Linux(CI)의 awk는 로캘과 상관없이 바이트로 비교해 그대로 통과하므로,
+# 어느 OS에서든 LC_ALL=C 고정이 빠지면 실패하게 한다: 첫 awk 호출보다 앞에서 내보내야 한다.
+lc_line=$(grep -n '^export LC_ALL=C$' "$script" | head -1 | cut -d: -f1)
+awk_line=$(grep -n 'awk ' "$script" | grep -v '^[0-9]*:#' | head -1 | cut -d: -f1)
+if [ -n "$lc_line" ] && [ -n "$awk_line" ] && [ "$lc_line" -lt "$awk_line" ]; then echo "ok   첫 awk 호출 앞에서 LC_ALL=C를 내보낸다"
+else echo "FAIL LC_ALL=C 고정: 'export LC_ALL=C' 줄(${lc_line:-없음})이 첫 awk 호출(${awk_line:-없음})보다 앞에 없다"; fails=$((fails + 1)); fi
 
 if [ "$fails" = 0 ]; then echo "device-smoke 자체 테스트 통과"; else echo "device-smoke 자체 테스트 실패 $fails건"; exit 1; fi
