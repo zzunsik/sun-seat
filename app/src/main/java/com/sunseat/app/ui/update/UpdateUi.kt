@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,18 +69,19 @@ fun UpdateNotice(version: String, onClick: () -> Unit, modifier: Modifier = Modi
 }
 
 /**
- * 새 버전을 받으러 갈지 묻는다(UPD-05). 앱 밖(브라우저)으로 나간다는 것과 설치는 직접 한다는 것을 알린다.
+ * 새 버전을 받으러 갈지 묻는다(UPD-05, UPD-07). 앱 밖(브라우저)으로 나간다는 것과 설치는 직접 한다는 것을 알린다.
+ * [onDownload]는 그 버전의 APK 주소를, [onOpen]은 릴리스 페이지를 브라우저로 연다(#260).
  * [onSkip]이 있으면 "이 버전 건너뛰기"를 보인다(첫 화면). 설정에서 직접 확인했을 때는 보이지 않는다.
- * 버튼은 한 열로 놓아 큰 글자에서도 문구가 꺾이지 않는다(DESIGN 4.4).
+ * 버튼은 한 열로 놓고 어절 사이에서만 줄을 바꿔 큰 글자에서도 문구가 꺾이거나 잘리지 않는다(DESIGN 4.4).
  */
 @Composable
-fun UpdateDialog(version: String, onOpen: () -> Unit, onDismiss: () -> Unit, onSkip: (() -> Unit)? = null) {
+fun UpdateDialog(version: String, onDownload: () -> Unit, onOpen: () -> Unit, onDismiss: () -> Unit, onSkip: (() -> Unit)? = null) {
     val scheme = SunSeatTheme.scheme
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { UpdateDialogTitle(version) },
         text = { UpdateDialogText(skippable = onSkip != null) },
-        confirmButton = { UpdateDialogButtons(onOpen = onOpen, onDismiss = onDismiss, onSkip = onSkip) },
+        confirmButton = { UpdateDialogButtons(onDownload = onDownload, onOpen = onOpen, onDismiss = onDismiss, onSkip = onSkip) },
         containerColor = scheme.surface,
         titleContentColor = scheme.onSurface,
         textContentColor = scheme.onSurface,
@@ -108,14 +110,28 @@ internal val WordLineBreak = androidx.compose.ui.text.style.LineBreak(
 )
 internal val KoreanLocale = androidx.compose.ui.text.intl.LocaleList("ko-KR")
 
+/**
+ * 이 대화상자의 채움 주 행동은 "설치 파일 바로 받기" 하나다(DESIGN 4.3, 13장). 릴리스 페이지 열기·건너뛰기·닫기는 조용한 행동.
+ * 버튼 글자는 320dp·1.5배까지 한 줄에 들어간다. 더 좁거나 글자가 더 크면 자르지 않고 어절 사이에서 줄을 바꾼다(DESIGN 4.4, #260).
+ */
 @Composable
-internal fun UpdateDialogButtons(onOpen: () -> Unit, onDismiss: () -> Unit, onSkip: (() -> Unit)?) {
-    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        // 이 대화상자의 주 행동은 "열기" 하나다(DESIGN 4.3). 나머지는 조용한 행동.
-        PrimaryButton(onClick = onOpen) { Text(stringResource(R.string.update_dialog_open), softWrap = false) }
-        if (onSkip != null) QuietButton(onClick = onSkip) { Text(stringResource(R.string.update_dialog_skip), softWrap = false) }
-        QuietButton(onClick = onDismiss) { Text(stringResource(R.string.update_dialog_close), softWrap = false) }
+internal fun UpdateDialogButtons(onDownload: () -> Unit, onOpen: () -> Unit, onDismiss: () -> Unit, onSkip: (() -> Unit)?) {
+    // 받으러 가는 묶음(받기·페이지 열기)과 그만두는 묶음(건너뛰기·닫기) 사이는 한 단계 넓게 띄운다.
+    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            PrimaryButton(onClick = onDownload) { ButtonLabel(stringResource(R.string.update_dialog_download)) }
+            QuietButton(onClick = onOpen) { ButtonLabel(stringResource(R.string.update_dialog_open)) }
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            if (onSkip != null) QuietButton(onClick = onSkip) { ButtonLabel(stringResource(R.string.update_dialog_skip)) }
+            QuietButton(onClick = onDismiss) { ButtonLabel(stringResource(R.string.update_dialog_close)) }
+        }
     }
+}
+
+@Composable
+private fun ButtonLabel(text: String) {
+    Text(text, style = LocalTextStyle.current.copy(lineBreak = WordLineBreak, localeList = KoreanLocale))
 }
 
 /**
@@ -130,15 +146,25 @@ fun subjectParticle(version: String): String = when (version.lastOrNull()) {
 
 /**
  * 그 버전의 릴리스 페이지를 기기의 브라우저로 연다(UPD-05). 열 앱이 없으면 아무것도 하지 않는다.
- * 앱은 내려받거나 설치하지 않는다. 설치는 사용자가 브라우저에서 한다(#219, 앱 안 설치는 #220에서 정한다).
+ * 앱은 내려받거나 설치하지 않는다. 설치는 사용자가 브라우저에서 한다(#219, UPD-08).
  */
 @Composable
-fun rememberReleasePageOpener(): (String) -> Unit {
+fun rememberReleasePageOpener(): (String) -> Unit = rememberBrowserOpener(GitHubReleaseRepository::releasePageUrl)
+
+/**
+ * 그 버전의 APK 주소를 기기의 브라우저로 연다(UPD-07, #260). 내려받기와 설치는 브라우저와 시스템 설치 화면이 한다.
+ * 앱은 내려받거나 설치하지 않는다(UPD-08). 열 앱이 없으면 아무것도 하지 않는다.
+ */
+@Composable
+fun rememberApkDownloadOpener(): (String) -> Unit = rememberBrowserOpener(GitHubReleaseRepository::apkUrl)
+
+@Composable
+private fun rememberBrowserOpener(url: (String) -> String): (String) -> Unit {
     val uriHandler = LocalUriHandler.current
-    return remember(uriHandler) {
+    return remember(uriHandler, url) {
         { version ->
             try {
-                uriHandler.openUri(GitHubReleaseRepository.releasePageUrl(version))
+                uriHandler.openUri(url(version))
             } catch (_: IllegalArgumentException) {
                 // 브라우저가 없다. 확인 기능은 다른 기능에 영향을 주지 않는다(UPD-06).
             }

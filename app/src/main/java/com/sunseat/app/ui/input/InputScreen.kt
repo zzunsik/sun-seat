@@ -86,6 +86,8 @@ data class InputActions(
     val onPickMapUnavailable: () -> Unit = {},
     /** 새 버전 안내(#219): 그 버전의 릴리스 페이지 열기, 그 버전 건너뛰기. */
     val openRelease: (String) -> Unit = {},
+    /** 그 버전의 APK 주소를 브라우저로 연다(UPD-07, #260). */
+    val downloadRelease: (String) -> Unit = {},
     val skipRelease: (String) -> Unit = {},
     /** 저장한 경로(#222): 누르면 입력을 채우고 바로 조회한다. 관리는 이름 바꾸기·삭제 화면을 연다. */
     val chooseSavedRoute: (com.sunseat.app.data.routes.SavedRoute) -> Unit = {},
@@ -193,6 +195,7 @@ fun InputScreen(
     }
     if (showUpdate && updateVersion != null) com.sunseat.app.ui.update.UpdateDialog(
         updateVersion,
+        onDownload = { showUpdate = false; actions.downloadRelease(updateVersion) },
         onOpen = { showUpdate = false; actions.openRelease(updateVersion) },
         onDismiss = { showUpdate = false },
         onSkip = { showUpdate = false; actions.skipRelease(updateVersion) },
