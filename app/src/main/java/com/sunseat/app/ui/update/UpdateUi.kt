@@ -116,11 +116,16 @@ internal val KoreanLocale = androidx.compose.ui.text.intl.LocaleList("ko-KR")
  */
 @Composable
 internal fun UpdateDialogButtons(onDownload: () -> Unit, onOpen: () -> Unit, onDismiss: () -> Unit, onSkip: (() -> Unit)?) {
-    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        PrimaryButton(onClick = onDownload) { ButtonLabel(stringResource(R.string.update_dialog_download)) }
-        QuietButton(onClick = onOpen) { ButtonLabel(stringResource(R.string.update_dialog_open)) }
-        if (onSkip != null) QuietButton(onClick = onSkip) { ButtonLabel(stringResource(R.string.update_dialog_skip)) }
-        QuietButton(onClick = onDismiss) { ButtonLabel(stringResource(R.string.update_dialog_close)) }
+    // 받으러 가는 묶음(받기·페이지 열기)과 그만두는 묶음(건너뛰기·닫기) 사이는 한 단계 넓게 띄운다.
+    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            PrimaryButton(onClick = onDownload) { ButtonLabel(stringResource(R.string.update_dialog_download)) }
+            QuietButton(onClick = onOpen) { ButtonLabel(stringResource(R.string.update_dialog_open)) }
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            if (onSkip != null) QuietButton(onClick = onSkip) { ButtonLabel(stringResource(R.string.update_dialog_skip)) }
+            QuietButton(onClick = onDismiss) { ButtonLabel(stringResource(R.string.update_dialog_close)) }
+        }
     }
 }
 

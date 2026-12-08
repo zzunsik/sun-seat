@@ -420,7 +420,7 @@
     <!-- 새 버전 확인(#219) -->
     <string name="update_notice">새 버전 %1$s%2$s 나왔어요</string>
     <string name="update_dialog_title">새 버전 %1$s</string>
-    <string name="update_dialog_text">브라우저에서 설치 파일을 바로 받거나 내려받기 페이지를 열어요. 받은 파일은 직접 설치해 주세요.</string>
+    <string name="update_dialog_text">브라우저에서 받아요. 받은 설치 파일은 직접 설치해 주세요.</string>
     <string name="update_dialog_skip_detail">건너뛰면 다음 버전이 나올 때까지 알리지 않아요.</string>
     <string name="update_dialog_download">설치 파일 바로 받기</string>
     <string name="update_dialog_open">내려받기 페이지 열기</string>

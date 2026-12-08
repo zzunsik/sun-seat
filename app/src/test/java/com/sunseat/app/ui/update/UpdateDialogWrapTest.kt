@@ -34,7 +34,7 @@ class UpdateDialogWrapTest {
     @get:Rule val compose = createComposeRule()
 
     private val buttons = listOf("설치 파일 바로 받기", "내려받기 페이지 열기", "이 버전 건너뛰기", "닫기")
-    private val bodies = listOf("브라우저에서 설치 파일을", "건너뛰면 다음 버전이")
+    private val bodies = listOf("받은 설치 파일은", "건너뛰면 다음 버전이")
 
     @After fun resetFontScale() = RuntimeEnvironment.setFontScale(1f)
 
