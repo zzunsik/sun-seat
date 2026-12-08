@@ -42,7 +42,8 @@ data class MapState(
     val onCameraStatus: ((CameraStatus) -> Unit)? = null,
     /**
      * #247: 맞춘 뒤 뷰 크기·배율·표식 크기(글자 크기)가 바뀌면 다시 맞춘다([refitCamera]). 결과 화면 지도(#247)와
-     * 후보 목록·입력·햇빛 따라가기 지도(#255)가 켠다. 정책이 맞춘 카메라(Fitted)만 바로잡으므로 사용자가 옮긴 지도·따라가기·가운데 두기는 그대로다.
+     * 후보 목록·입력·햇빛 따라가기 지도(#255)가 켠다. 정책이 맞춘 카메라(Fitted)와 따라가기의 차량 둘레(Following, 배율·뷰 크기가 바뀔 때만, #277)만
+     * 바로잡으므로 사용자가 옮긴 지도·가운데 두기는 그대로다.
      * 지도 선택(#85)은 핀을 가운데 두는 지도라 맞춤이 없어 끈 채로 둔다.
      */
     val refitOnMeasure: Boolean = false,
@@ -209,14 +210,17 @@ internal class MapFitPolicy {
             decision.move?.let { move ->
                 current = move; moved = move
                 if (action == CameraAction.FIT) { if (request != CameraRequest.Fit(FitReason.INITIAL)) fits++; labelMargins = true; fitBasis = input.fitBasis; refits = 0 }
-                if (action == CameraAction.FRAME_FOLLOW) labelMargins = false
+                if (action == CameraAction.FRAME_FOLLOW) { labelMargins = false; fitBasis = input.followBasis; refits = 0 }
             }
         }
         // #247: 요청이 없어도 맞춘 근거(뷰 크기·배율·발자국)가 바뀌었으면 다시 맞춘다. 맞춤 횟수(fits)에는 넣지 않는다(화면이 요청한 맞춤이 아니다).
         // 잴 때마다 값이 흔들려 끝없이 옮기지 않게 맞춤 요청 하나에 [MAX_REFITS]번까지만 한다.
-        if (moved == null && state.refitOnMeasure && state.fitEnabled && refits < MAX_REFITS) {
+        // #277: 따라가는 중에는 재생 프레임마다 가운데 옮기기(FollowTo)가 있어 이동이 없을 때를 기다릴 수 없으므로, 그 이동 뒤에도 배율을 본다.
+        if ((moved == null || mode == CameraMode.Following) && state.refitOnMeasure && state.fitEnabled && refits < MAX_REFITS) {
             val refit = refitCamera(mode, fitBasis, input.copy(current = current, followTarget = state.followTarget, fitAround = state.fitAround))
             if (mode is CameraMode.Fitted) fitBasis = input.fitBasis
+            // 따라가기 근거는 맞춘 배율에 묶어 둔다: 잴 때마다 생기는 작은 차이가 쌓여 가운데가 흔들리지 않게 달라졌을 때만 바꾼다.
+            if (mode == CameraMode.Following && fitBasis?.sameAs(input.followBasis) != true) fitBasis = input.followBasis
             if (refit != null) { refits++; moved = refit }
         }
         return moved
