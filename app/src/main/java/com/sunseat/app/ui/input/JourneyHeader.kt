@@ -49,6 +49,7 @@ import com.sunseat.app.ui.theme.CapsuleShape
 import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
+import com.sunseat.app.ui.theme.ellipsizedByWords
 import java.time.LocalDateTime
 
 /** 펼친 여정 헤더 한 표면(DESIGN 5.1). 입력·후보 목록이 같은 태그를 쓴다. */
@@ -261,12 +262,13 @@ fun travelModeLabel(mode: TravelMode): String = stringResource(when (mode) {
 /**
  * 축약 여정 바의 글(DESIGN 5.1): 1줄 "출발 → 도착"(`titleMedium`, 2줄까지 줄바꿈 후 말줄임) + 2줄 조건(`bodySmall`).
  * 후보 완전 확장·미리보기의 상단 바와 결과의 상단 캡슐이 같이 쓴다.
+ * 줄은 어절(띄어쓰기) 사이에서만 바꾼다(DESIGN 4.4, #242). 말줄임과 함께 쓰므로 균형 줄바꿈이 아니라 앞줄부터 채운다([ellipsizedByWords]).
  */
 @Composable
 fun JourneySummary(origin: String, destination: String, subtitle: String, modifier: Modifier = Modifier) {
     val scheme = SunSeatTheme.scheme
     Column(modifier, verticalArrangement = Arrangement.Center) {
-        Text("$origin → $destination", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Text("$origin → $destination", style = MaterialTheme.typography.titleMedium.ellipsizedByWords(), color = scheme.onSurface, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
     }
 }

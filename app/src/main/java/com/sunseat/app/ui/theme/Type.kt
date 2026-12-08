@@ -55,9 +55,19 @@ internal val SunSeatTypography = Typography(
 )
 
 /**
- * 제목(결과 결론 문장·카드 제목) 줄바꿈: 균형 줄바꿈(`LineBreak.Heading`) + 어절 단위(`WordBreak.Phrase`) + 글 언어 `ko-KR`.
+ * 어절 단위 줄바꿈: 어절 단위(`WordBreak.Phrase`) + 글 언어 `ko-KR`. 줄을 채우는 방식만 [lineBreak]로 고른다.
  * 언어를 주지 않으면 어절 줄바꿈이 적용되지 않고 "왼 / 쪽에"처럼 음절에서 꺾인다. 한 어절이 줄보다 길면 어절 안에서라도 끊어 잘리지 않는다.
  * docs/DESIGN.md 4.4 (#233)
  */
-fun TextStyle.headingByWords(): TextStyle =
-    copy(lineBreak = LineBreak.Heading.copy(wordBreak = LineBreak.WordBreak.Phrase), localeList = LocaleList("ko-KR"))
+private fun TextStyle.byWords(lineBreak: LineBreak): TextStyle =
+    copy(lineBreak = lineBreak.copy(wordBreak = LineBreak.WordBreak.Phrase), localeList = LocaleList("ko-KR"))
+
+/** 제목(결과 결론 문장·카드 제목) 줄바꿈: 균형 줄바꿈(`LineBreak.Heading`) + 어절 단위([byWords]). docs/DESIGN.md 4.4 (#233) */
+fun TextStyle.headingByWords(): TextStyle = byWords(LineBreak.Heading)
+
+/**
+ * 줄 수를 제한하고 말줄임하는 글(축약 여정 바의 "출발 → 도착") 줄바꿈: 앞줄부터 채우는 줄바꿈(`LineBreak.Simple`) + 어절 단위([byWords]).
+ * 균형 줄바꿈은 잘리기 전의 모든 줄을 고르게 맞추므로, 2줄에서 자르면 첫 줄이 덜 차고 보이는 이름이 줄어든다.
+ * docs/DESIGN.md 4.4 (#242)
+ */
+fun TextStyle.ellipsizedByWords(): TextStyle = byWords(LineBreak.Simple)
