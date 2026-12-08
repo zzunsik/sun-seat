@@ -34,7 +34,8 @@ import java.time.Duration
 /**
  * #254: 결과 "구간별 추천" 카드의 버스 구간 설명 글(`SeatDetails`의 `Note`, "…좌석 배치는 버스마다 달라요")이
  * 글자 1배에서도 "…달라 / 요"처럼 어절 안에서 꺾였다(기준 이미지 result_mixed_full_light).
- * 같은 `Note`를 쓰는 구간 설명 글은 띄어쓰기·줄바꿈 사이에서만 줄을 바꾼다(DESIGN 4.4). 글자 1배(390dp)와 320dp·1.5배를 본다.
+ * 같은 `Note`를 쓰는 구간 설명 글과 같은 카드의 다른 회색 설명 글(지하철 안내 "…자리 선호는 설정에서…", 벤치 등 뒤·정면, 반대쪽 등)은
+ * 띄어쓰기·줄바꿈 사이에서만 줄을 바꾼다(DESIGN 4.4). 글자 1배(390dp)와 320dp·1.5배를 본다.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -42,11 +43,15 @@ import java.time.Duration
 class ResultSeatNoteWrapTest {
     @get:Rule val compose = createComposeRule()
 
-    /** `SeatDetails`의 `Note` 글을 알아볼 조각. 같은 화면의 다른 카드 글과 겹치지 않는다. */
+    /** 구간별 추천 카드 설명 글을 알아볼 조각. 같은 화면의 다른 카드 글과 겹치지 않는다. */
     private val noteFragments = listOf(
+        // SeatDetails의 Note
         "좌석 배치는 버스마다 달라요", "광역버스는 앞을 보는", "역 사이 시각·위치는 추정", "좌우 차이는 작아요",
         "유리로 들어와요", "옆 창과 앞유리로", "뒤쪽 옆 창으로 해가", "차 폭을 건너와", "오른쪽 문으로 타고",
         "자리가 없으면", "맞은편 창으로 해가 들어와요", "벤치 앞에서 해를 등져요",
+        // LegRow의 회색 설명 글
+        "자리 선호는 설정에서", "· 등 뒤 ", "반대쪽: ", "옆 창 햇빛 · 왼쪽", "지하 구간 · 자리 추천", "지상 여부를 확인할 수 없어",
+        "도보 · 자리 추천 없음", "해 없음 · 자리 추천 없음",
     )
 
     private fun withScale(fontScale: Float, content: @androidx.compose.runtime.Composable () -> Unit) {
@@ -117,16 +122,16 @@ class ResultSeatNoteWrapTest {
         assertNotesBreakBetweenWords("좌석 배치는 버스마다 달라요")
     }
 
-    // 서울역 → 광화문(지하철 + 버스).
+    // 서울역 → 광화문(지하철 + 버스). 기준 이미지 result_transit_full_light에서 지하철 안내가 "자리 선호 / 는"으로 꺾였다.
     @Test fun transitBusNoteDefaultScale() {
         renderResult(ResultFixtures.transitRoute, 90.0, 30.0, 1f)
-        assertNotesBreakBetweenWords("좌석 배치는 버스마다 달라요")
+        assertNotesBreakBetweenWords("좌석 배치는 버스마다 달라요", "자리 선호는 설정에서", "· 등 뒤 ", "반대쪽: ")
     }
 
     @Config(qualifiers = "w320dp-h2600dp-xxhdpi")
     @Test fun transitBusNoteSmallLarge() {
         renderResult(ResultFixtures.transitRoute, 90.0, 30.0, 1.5f)
-        assertNotesBreakBetweenWords("좌석 배치는 버스마다 달라요")
+        assertNotesBreakBetweenWords("좌석 배치는 버스마다 달라요", "자리 선호는 설정에서", "· 등 뒤 ", "반대쪽: ")
     }
 
     @Test fun taxiNotesDefaultScale() {
