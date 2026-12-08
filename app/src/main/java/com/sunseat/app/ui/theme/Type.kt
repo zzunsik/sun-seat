@@ -71,3 +71,6 @@ fun TextStyle.headingByWords(): TextStyle = byWords(LineBreak.Heading)
  * docs/DESIGN.md 4.4 (#242)
  */
 fun TextStyle.ellipsizedByWords(): TextStyle = byWords(LineBreak.Simple)
+
+/** 카드 설명 글(본문) 줄바꿈: 문단 줄바꿈(`LineBreak.Paragraph`) + 어절 단위([byWords]). docs/DESIGN.md 4.4 (#243) */
+fun TextStyle.bodyByWords(): TextStyle = byWords(LineBreak.Paragraph)
