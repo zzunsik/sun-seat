@@ -162,4 +162,37 @@ class ResultViewModelTest {
         assertEquals(1, calls)
         assertEquals(cloudy(cached), vm.state.value.weather)
     }
+
+    /**
+     * 결과가 바뀌어 예보를 볼 구간이 달라지면 앞선 요청은 취소되고, 취소를 무시하고 늦게 돌아온 앞 판정도 새 결과에 붙지 않는다.
+     * 후보 목록이 계산해 둔 결과(한 구간)로 시작한 뒤 피하기/받기를 바꿔 두 구간 결과로 다시 계산한다.
+     */
+    @Test
+    fun lateWeatherForAnEarlierResultIsDropped() = runTest(dispatcher) {
+        val oneLeg = com.sunseat.app.domain.Route(listOf(transitRoute.legs.first()))
+        val cached = advisor(90.0, 30.0).advise(oneLeg, departure, SunGoal.AVOID)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var firstCancelled = false
+        var calls = 0
+        val vm = ResultViewModel(transitRequest, chosen(transitRoute).copy(cachedResult = cached), advisor(90.0, 30.0), now = { departure }, zone = zone, compute = dispatcher,
+            weather = { result ->
+                if (calls++ == 0) {
+                    try { gate.await() } catch (e: kotlinx.coroutines.CancellationException) { firstCancelled = true }
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { gate.await() }
+                }
+                cloudy(result)
+            })
+        advanceUntilIdle()
+        assertNull(vm.state.value.weather)
+        vm.setGoal(SunGoal.SEEK)
+        advanceUntilIdle()
+        val twoLegs = vm.state.value.result!!
+        assertEquals(3, twoLegs.legs.size)
+        org.junit.Assert.assertTrue(firstCancelled)
+        assertEquals(cloudy(twoLegs), vm.state.value.weather)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(cloudy(twoLegs), vm.state.value.weather)
+        assertEquals(2, calls)
+    }
 }

@@ -94,12 +94,13 @@ class FakeKakaoServer : AutoCloseable {
  * [answer]를 바꿔 끼워 흐림·비, 지연(suspend), 실패를 만든다. 값은 직접 만든 것이다.
  */
 class FakeForecastApi : com.sunseat.app.data.weather.ForecastApi {
-    @Volatile var calls = 0
+    private val count = java.util.concurrent.atomic.AtomicInteger()
+    val calls: Int get() = count.get()
     @Volatile var answer: suspend (com.sunseat.app.domain.weather.KmaGrid, com.sunseat.app.domain.weather.ForecastBase) -> com.sunseat.app.data.network.ApiResult<List<com.sunseat.app.domain.weather.ForecastSlot>> =
         { _, _ -> com.sunseat.app.data.network.ApiResult.Failure(com.sunseat.app.data.network.ApiError.NETWORK) }
 
     override suspend fun forecast(grid: com.sunseat.app.domain.weather.KmaGrid, base: com.sunseat.app.domain.weather.ForecastBase) =
-        answer(grid, base).also { calls++ }
+        answer(grid, base).also { count.incrementAndGet() }
 }
 
 /** 흐름 테스트용 의존성. 즐겨찾기·최근 장소는 임시 폴더의 실제 DataStore 구현을 쓴다. */

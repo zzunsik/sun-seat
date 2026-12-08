@@ -34,7 +34,10 @@ import com.sunseat.app.ui.theme.bodyByWords
  * 공유 카드·공유 글(#264)도 같은 문구를 쓰도록 문구 고르기는 Context·Compose 없이 리소스 id만 돌려준다.
  */
 
-/** 자리 추천이 나오는 탑승 구간(예보를 볼 수 있는 구간). 도보·지하·지상 미확인·해 없음 구간은 빠진다. */
+/**
+ * 자리 추천이 나오는 탑승 구간 수. 도보·지하·지상 미확인·해 없음 구간은 빠진다. "일부 구간" 판단의 분모다.
+ * 경로 좌표가 없거나 예보 격자 밖이라 예보를 못 본 구간도 세고, 그 구간은 안내 없음으로 본다(DESIGN 10.1).
+ */
 internal fun TripResult.weatherLegCount(): Int = legs.count { it.advice is LegAdvice.Sit || it.advice == LegAdvice.NoDifference }
 
 /** 구간 하나의 안내 문구. 안내가 없으면 null. */

@@ -698,7 +698,7 @@ private fun WeatherSummaryAppear(result: TripResult, weather: TripWeather?, redu
     // 사라질 때는 움직이지 않는다. 결과가 바뀌면 앞선 안내가 한 프레임도 남지 않는다.
     AnimatedVisibility(
         visible = visible,
-        enter = if (reduce) EnterTransition.None else fadeIn(Motion.enterFade(0)) + expandVertically(),
+        enter = if (reduce) EnterTransition.None else fadeIn(Motion.enterFade(0)) + expandVertically(Motion.enterExpand()),
         exit = ExitTransition.None,
     ) {
         if (weather != null) WeatherSummaryLine(result, weather)

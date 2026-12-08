@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 
 /** 움직임 토큰. docs/DESIGN.md 7 */
 object Motion {
@@ -25,6 +26,9 @@ object Motion {
     const val ENTER_SLIDE_DIVISOR = 6
 
     fun enterFade(index: Int): FiniteAnimationSpec<Float> = tween(300, delayMillis = index * STAGGER_STEP_MS)
+
+    /** 늦게 붙는 줄이 펼쳐지는 움직임. [enterFade]와 같은 길이(#263 날씨 안내). */
+    fun enterExpand(): FiniteAnimationSpec<IntSize> = tween(300)
 
     fun enterSlide(): FiniteAnimationSpec<IntOffset> =
         spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)

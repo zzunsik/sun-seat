@@ -39,7 +39,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * 자리 결과의 날씨 안내(#263, WTH-06~08): 흐림·비·일부 구간·섞임·안내 없음 화면, 출처 표시, 낭독, 늦게 붙어도 위가 밀리지 않음.
- * 판정 값(TripWeather)은 직접 만든다. 받는 흐름은 ResultViewModelTest와 SunSeatFlowTest가 본다.
+ * 판정 값(TripWeather)은 직접 만든다. 받는 흐름은 ResultViewModelTest와 WeatherFlowTest가 본다.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

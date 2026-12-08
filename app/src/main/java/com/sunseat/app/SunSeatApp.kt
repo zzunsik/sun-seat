@@ -2,6 +2,7 @@ package com.sunseat.app
 
 import android.app.Application
 import com.sunseat.app.data.KakaoApis
+import com.sunseat.app.data.weather.WeatherAdvisor
 import com.sunseat.app.location.LocationProvider
 import kotlinx.coroutines.launch
 
@@ -33,7 +34,7 @@ open class AppGraph(app: Application) {
      * 자리 결과의 날씨 판정(#263). 같은 격자·발표분 예보를 기억하므로 앱 전체에서 객체 하나를 쓴다.
      * 흐름 테스트는 가짜 예보 API와 고정 시각으로 바꾼다.
      */
-    open val weather: com.sunseat.app.data.weather.WeatherAdvisor by lazy { com.sunseat.app.data.weather.WeatherAdvisor.create(now = { clock.instant() }) }
+    open val weather: WeatherAdvisor by lazy { WeatherAdvisor.create(now = { clock.instant() }) }
     /** 최신 릴리스 태그를 읽는 곳(#219). 흐름 테스트는 네트워크 없이 가짜로 바꾼다. */
     open val releases: com.sunseat.app.data.update.ReleaseRepository by lazy { com.sunseat.app.data.update.GitHubReleaseRepository() }
     /** 설치된 앱의 versionName. 흐름 테스트는 낮은 값을 넣어 새 버전 안내를 만든다. */

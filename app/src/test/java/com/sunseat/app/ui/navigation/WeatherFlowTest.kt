@@ -136,13 +136,34 @@ class WeatherFlowTest {
         assertTrue(compose.onAllNodesWithText(text(R.string.result_weather_source)).fetchSemanticsNodes().isEmpty())
     }
 
+    /** 10:00(맑음)에는 안내가 없고, 출발 시각을 15:37(흐림)로 바꾸면 새 시각 기준으로 안내가 붙는다. */
     @Test fun changingDepartureTimePicksTheNoticeForTheNewTime() {
+        val graph = launch()
+        graph.forecast.answer = { _, _ -> ApiResult.Success(slots(14..16)) }
+        openResult()
+        compose.waitUntil(10_000) { graph.forecast.calls > 0 }
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithTag("result_weather_notice").fetchSemanticsNodes().isEmpty())
+        val calls = graph.forecast.calls
+        compose.onNodeWithContentDescription(text(R.string.input_time_title)).tap()
+        listOf("schedule_period" to 1, "schedule_hour" to 2, "schedule_minute" to 37).forEach { (tag, index) ->
+            compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.ScrollToIndex) { it(index) }
+            compose.waitForIdle()
+        }
+        clickText(text(R.string.input_time_apply))
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("15:37", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        waitForTag("result_weather_notice")
+        compose.onAllNodesWithText(text(R.string.result_weather_cloudy)).fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
+        // 같은 격자·발표분은 기억해 둔 예보를 써서 다시 부르지 않는다.
+        assertEquals(calls, graph.forecast.calls)
+    }
+
+    /** 반대로 흐린 시각에서 맑은 시각으로 바꾸면 앞 시각의 안내가 남지 않는다. */
+    @Test fun changingToAClearTimeRemovesTheNotice() {
         val graph = launch()
         graph.forecast.answer = { _, _ -> ApiResult.Success(slots(9..12)) }
         openResult()
         waitForTag("result_weather_notice")
-        val calls = graph.forecast.calls
-        // 오후 3시 37분으로 바꾼다(맑음).
         compose.onNodeWithContentDescription(text(R.string.input_time_title)).tap()
         listOf("schedule_period" to 1, "schedule_hour" to 2, "schedule_minute" to 37).forEach { (tag, index) ->
             compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.ScrollToIndex) { it(index) }
@@ -153,7 +174,5 @@ class WeatherFlowTest {
         waitForText(text(R.string.result_legs))
         compose.waitForIdle()
         assertTrue(compose.onAllNodesWithTag("result_weather_notice").fetchSemanticsNodes().isEmpty())
-        // 같은 격자·발표분은 기억해 둔 예보를 써서 다시 부르지 않는다.
-        assertEquals(calls, graph.forecast.calls)
     }
 }
