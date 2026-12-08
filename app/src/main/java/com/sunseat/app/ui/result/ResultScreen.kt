@@ -560,6 +560,8 @@ private fun SimulationEntryRow(onClick: () -> Unit, modifier: Modifier = Modifie
 @Composable
 private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: ZoneId, onSettings: () -> Unit) {
     val scheme = SunSeatTheme.scheme
+    // 구간 설명 글은 어절 사이에서만 줄을 바꾼다. docs/DESIGN.md 4.4 (#254)
+    val legNote = MaterialTheme.typography.bodySmall.bodyByWords()
     val icon = when (leg.leg.mode) {
         Mode.SUBWAY -> R.drawable.ic_ms_directions_subway
         Mode.BUS -> R.drawable.ic_ms_directions_bus
@@ -574,10 +576,10 @@ private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: Z
             Text(formatDuration(leg.leg.duration), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
         when (val a = leg.advice) {
-            LegAdvice.Underground -> Text(stringResource(R.string.result_leg_underground), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-            LegAdvice.UnknownGround -> Text(stringResource(R.string.result_leg_unknown_ground), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-            LegAdvice.Walk -> Text(stringResource(R.string.result_leg_walk), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-            LegAdvice.NoSun -> Text(stringResource(R.string.result_leg_no_sun), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            LegAdvice.Underground -> Text(stringResource(R.string.result_leg_underground), style = legNote, color = scheme.onSurfaceVariant)
+            LegAdvice.UnknownGround -> Text(stringResource(R.string.result_leg_unknown_ground), style = legNote, color = scheme.onSurfaceVariant)
+            LegAdvice.Walk -> Text(stringResource(R.string.result_leg_walk), style = legNote, color = scheme.onSurfaceVariant)
+            LegAdvice.NoSun -> Text(stringResource(R.string.result_leg_no_sun), style = legNote, color = scheme.onSurfaceVariant)
             LegAdvice.NoDifference -> {
                 Text(stringResource(R.string.result_leg_no_difference), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
                 Text(
@@ -586,7 +588,7 @@ private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: Z
                         formatDuration(leg.leftSun, zeroOk = true),
                         formatDuration(leg.rightSun, zeroOk = true),
                     ),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = legNote,
                     color = scheme.onSurfaceVariant,
                 )
                 if (!leg.aheadSun.isZero) ExposurePill(Exposure.Sun, stringResource(R.string.result_ahead_sun, formatDuration(leg.aheadSun)))
@@ -614,18 +616,18 @@ private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: Z
                                 formatDuration(b.back, zeroOk = true),
                                 formatDuration(b.front, zeroOk = true),
                             ),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = legNote,
                             color = scheme.onSurfaceVariant,
                         )
                     }
                     if ((leg.bench(a.side)?.front ?: Duration.ZERO) > Duration.ZERO) {
-                        Text(stringResource(R.string.result_subway_front_note), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                        Text(stringResource(R.string.result_subway_front_note), style = legNote, color = scheme.onSurfaceVariant)
                     }
                 } else {
                     val other = leg.sun(a.side.opposite)
                     Text(
                         stringResource(R.string.result_leg_other, if (other.isZero) stringResource(R.string.common_shade) else stringResource(R.string.result_sun, formatDuration(other))),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = legNote,
                         color = scheme.onSurfaceVariant,
                     )
                 }
