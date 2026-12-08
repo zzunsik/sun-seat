@@ -27,6 +27,7 @@ import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
 import com.sunseat.app.ui.theme.bodyByWords
+import com.sunseat.app.ui.theme.headingByWords
 
 /*
  * 자리 결과의 날씨 안내(#263, 요구사항 WTH-06~08). 문구 규칙은 docs/DESIGN.md 10장 "날씨 안내", 배치는 12.4.
@@ -83,9 +84,11 @@ internal fun showLegWeather(result: TripResult, weather: TripWeather?): Boolean 
 /**
  * 결론 카드의 날씨 안내 줄: 아이콘 + 요약 문구 + "출처: 기상청"(WTH-08). 색이 아니라 글로 뜻을 전하고,
  * 낭독은 문구와 출처를 한 덩어리로 읽는다(아이콘은 꾸밈이라 읽지 않는다).
+ * [balanced]: 공유 카드(#264)는 폭이 고정이라 기본 글자에서도 두 줄이 되므로 균형 줄바꿈으로 마지막 어절만 남는 꼬리 줄을 피한다.
+ * 결과 화면은 문단 줄바꿈 그대로다.
  */
 @Composable
-internal fun WeatherSummaryLine(result: TripResult, weather: TripWeather, modifier: Modifier = Modifier) {
+internal fun WeatherSummaryLine(result: TripResult, weather: TripWeather, modifier: Modifier = Modifier, balanced: Boolean = false) {
     val res = weatherSummaryRes(result, weather) ?: return
     val scheme = SunSeatTheme.scheme
     Row(
@@ -94,7 +97,8 @@ internal fun WeatherSummaryLine(result: TripResult, weather: TripWeather, modifi
     ) {
         Icon(painterResource(weather.leadingKind().iconRes()), contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(Sizes.iconMedium))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Text(stringResource(res), style = MaterialTheme.typography.bodyMedium.bodyByWords(), color = scheme.onSurface)
+            val style = MaterialTheme.typography.bodyMedium
+            Text(stringResource(res), style = if (balanced) style.headingByWords() else style.bodyByWords(), color = scheme.onSurface)
             WeatherSource()
         }
     }

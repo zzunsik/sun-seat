@@ -114,7 +114,7 @@ internal fun ShareCard(request: TripRequest, result: TripResult, zone: ZoneId, m
                         ExposurePill(Exposure.Sun, stringResource(R.string.result_ahead_sun, formatDuration(result.aheadSun)))
                     }
                     // #264: 결과 화면 결론 카드와 같은 자리(숫자 타일·앞유리 알약 아래)에 같은 줄을 그대로 쓴다. 안내가 없으면 그리지 않는다.
-                    if (weather != null) WeatherSummaryLine(result, weather)
+                    if (weather != null) WeatherSummaryLine(result, weather, balanced = true)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                     Icon(SunSeatIcons.Sun, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(Sizes.iconSmall))
