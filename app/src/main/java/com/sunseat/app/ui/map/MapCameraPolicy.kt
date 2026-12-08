@@ -240,6 +240,32 @@ private fun frameAround(at: LatLng, input: CameraInput): CameraPosition? {
     return centerCamera(at, zoom, input.viewport, input.scale)
 }
 
+/**
+ * #247: 맞춤의 근거. 같은 맞춤 요청이라도 뷰 크기·배율·발자국(표식 크기, 글자 크기에 따라 바뀜)이 달라지면 맞는 카메라가 달라진다.
+ * 보이는 영역(덮는 부품)은 넣지 않는다: 그것만 바뀌면 카메라를 옮기지 않는다(#148).
+ */
+internal data class FitBasis(val width: Float, val height: Float, val scale: MapScale, val footprints: List<Footprint>) {
+    /** 배율은 잴 때마다 아주 조금 다르다(실기기·에뮬레이터 1e-11 수준). [SCALE_TOLERANCE]보다 작은 차이는 같은 배율로 본다. */
+    fun sameAs(other: FitBasis): Boolean = width == other.width && height == other.height && footprints == other.footprints &&
+        kotlin.math.abs(scale.worldPxAtZero / other.scale.worldPxAtZero - 1) <= SCALE_TOLERANCE
+
+    companion object {
+        const val SCALE_TOLERANCE = 0.01
+    }
+}
+
+internal val CameraInput.fitBasis: FitBasis get() = FitBasis(viewport.width, viewport.height, scale, footprints)
+
+/**
+ * #247: 정책이 맞춘 뒤([CameraMode.Fitted]) 맞춤의 근거가 [basis]에서 바뀌었으면 지금 입력으로 다시 맞춘 카메라. 그대로면 null.
+ * 카카오 지도는 새로 만든 직후 잰 첫 배율이 틀릴 수 있고(재구성 직후 SDK 줌과 화면 투영이 아직 다른 카메라), 카메라 이동이 끝나야 바른 값을 잰다.
+ * 글자 크기가 바뀌면 표식 크기가 바뀐다. 사용자가 옮긴 지도·따라가기·가운데 두기는 건드리지 않는다.
+ */
+internal fun refitCamera(mode: CameraMode, basis: FitBasis?, input: CameraInput): CameraPosition? {
+    if (mode !is CameraMode.Fitted || basis == null || basis.sameAs(input.fitBasis)) return null
+    return cameraPolicy(mode, CameraRequest.Fit(FitReason.INITIAL), input).move?.takeIf { it != input.current }
+}
+
 /** 정책 결과: 옮길 카메라(없으면 그대로)와 다음 모드. */
 internal data class CameraDecision(val move: CameraPosition?, val mode: CameraMode)
 

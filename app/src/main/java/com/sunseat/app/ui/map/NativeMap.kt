@@ -249,7 +249,17 @@ private class MapSession(context: Context, private val ink: Int, private val sur
         if (geometry == null) {
             target.setOnCameraMoveStartListener { _, type -> if (type != GestureType.Unknown) view.post { if (!closed) { fitPolicy.gesture(); reportStatus(); gesture() } } }
             target.setOnCameraMoveEndListener { moved, position, _ ->
-                view.post { if (map === moved) { measureScale(moved)?.let { scale = it }; scheduleLog(); reportDestination(moved) } }
+                view.post {
+                    if (map === moved) {
+                        val before = scale
+                        measureScale(moved)?.let { scale = it }
+                        // #247: 새로 만든 지도의 첫 배율은 SDK 카메라가 자리 잡기 전에 재서 틀릴 수 있다. 다시 잰 배율이 다르면 정책에 넘겨 맞춤을 바로잡는다.
+                        val remeasured = scale
+                        if (remeasured != null && before != null && kotlin.math.abs(remeasured.worldPxAtZero / before.worldPxAtZero - 1) > FitBasis.SCALE_TOLERANCE)
+                            lastState?.takeIf { it.refitOnMeasure }?.let { update(it, lastDensity) }
+                        scheduleLog(); reportDestination(moved)
+                    }
+                }
                 if (position.zoomLevel != decorZoom) view.post { if (map === moved) decorate(moved) }
                 else view.post { if (map === moved) layoutMarks(moved) } // 회전 등 줌 밖의 카메라 변화(#153)
                 // Map picker (#85): the pin sits at the view centre with no padding, so the camera target is the pin.

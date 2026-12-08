@@ -402,6 +402,8 @@ private fun ResultContent(
                         routes = listOf(com.sunseat.app.domain.Route(result.legs.map { it.leg })),
                         origin = request.origin,
                         destination = request.destination,
+                        // #247: 글자 크기 변경(재구성) 뒤 새 지도의 첫 배율이 틀려도, 다시 잰 배율로 경로를 다시 맞춘다.
+                        refitOnMeasure = true,
                     ),
                     Modifier.fillMaxWidth().height(Sizes.mapHeight),
                 )
