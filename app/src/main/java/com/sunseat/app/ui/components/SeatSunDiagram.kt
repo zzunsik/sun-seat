@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -96,12 +97,16 @@ fun SeatSunDiagram(
     // 측정은 Row 바깥에서 한다: Row는 높이를 내용에 맞추려고 intrinsic을 묻는데, BoxWithConstraints는 intrinsic을 지원하지 않는다.
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val column = (maxWidth - Sizes.vehicleWidth - Spacing.m * 2) / 2
+        // 측정 폭(px → dp)과 weight 분배의 반올림 오차로 딱 맞는 폭에서 다시 꺾이지 않도록 1dp 여유를 둔다.
         fun fits(text: String, withIconExtra: Dp) =
-            with(density) { measurer.measure(text, labelStyle, softWrap = false).size.width.toDp() } + withIconExtra <= column
+            with(density) { measurer.measure(text, labelStyle, softWrap = false).size.width.toDp() } + withIconExtra <= column - 1.dp
+        val sunIcon = fits(sunLabel, exposurePillIconChrome())
+        val shadeIcon = fits(shadeLabel, exposurePillIconChrome())
+        // 한 도식 안에서 아이콘 규칙이 섞이지 않게, 알약 아이콘이 하나라도 빠지면 추천 체크도 뺀다.
         val icons = LabelIcons(
-            sun = fits(sunLabel, PillIconExtra),
-            shade = fits(shadeLabel, PillIconExtra),
-            recommend = fits(recommendLabel, RecommendIconExtra),
+            sun = sunIcon,
+            shade = shadeIcon,
+            recommend = sunIcon && shadeIcon && fits(recommendLabel, RecommendIconChrome),
         )
         Row(
             Modifier
@@ -127,10 +132,10 @@ fun SeatSunDiagram(
  */
 private class LabelIcons(val sun: Boolean, val shade: Boolean, val recommend: Boolean)
 
-/** 노출 알약에서 글자 외 폭: 아이콘 + 간격 + 좌우 여백(`ExposurePill`). */
-private val PillIconExtra = Sizes.iconSmall + Sizes.pillGap + Spacing.m * 2
-/** 추천 라벨에서 글자 외 폭: 체크 아이콘 + 간격 + 좌우 여백. */
-private val RecommendIconExtra = Sizes.iconSmall + Spacing.xs + Spacing.s * 2
+/** 추천 라벨 좌우 여백. */
+private val RecommendPaddingH = Spacing.s
+/** 추천 라벨에서 글자 외 폭: 체크 아이콘 + 간격 + 좌우 여백(그리는 값과 같은 상수). */
+private val RecommendIconChrome = Sizes.iconSmall + Spacing.xs + RecommendPaddingH * 2
 
 private enum class SideState { SUN, SHADE, SIMILAR }
 
@@ -158,15 +163,19 @@ private fun SideLabel(side: String, state: SideState, recommended: Boolean, alig
         }
         Text(side, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface, onTextLayout = onTextLayout)
         when (state) {
-            SideState.SUN -> ExposurePill(Exposure.Sun, stringResource(R.string.common_sun), icon = icons.sun, onTextLayout = onTextLayout)
-            SideState.SHADE -> ExposurePill(Exposure.Shade, stringResource(R.string.common_shade), icon = icons.shade, onTextLayout = onTextLayout)
+            SideState.SUN -> ExposurePill(Exposure.Sun, stringResource(R.string.common_sun), showIcon = icons.sun, onTextLayout = onTextLayout)
+            SideState.SHADE -> ExposurePill(Exposure.Shade, stringResource(R.string.common_shade), showIcon = icons.shade, onTextLayout = onTextLayout)
             SideState.SIMILAR -> Text(stringResource(R.string.common_similar), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, onTextLayout = onTextLayout)
         }
         if (recommended) {
             Row(
                 Modifier
                     .border(Sizes.hairline * 2, scheme.onSurface, CapsuleShape)
-                    .padding(horizontal = Spacing.s, vertical = Sizes.pillVertical / 2),
+                    .padding(
+                        horizontal = RecommendPaddingH,
+                        // 체크를 뺀 좁은 경우에는 글자가 테두리에 붙지 않게 알약과 같은 세로 여백을 준다(#243).
+                        vertical = if (icons.recommend) Sizes.pillVertical / 2 else Sizes.pillVertical,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {

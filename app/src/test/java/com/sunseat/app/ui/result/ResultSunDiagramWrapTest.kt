@@ -69,11 +69,16 @@ class ResultSunDiagramWrapTest {
         return diagramLayouts.keys
     }
 
-    /** "앉은 쪽 기준 햇빛"·해 방향 카드의 설명 글이 띄어쓰기·줄바꿈 사이에서만 줄을 바꾼다. 확인한 글을 돌려준다. */
-    private fun assertCardBodiesBreakBetweenWords(): List<String> {
-        val bodies = listOf("햇빛을 받는 시간이에요", "대기·접근 시간", "옆 창으로 드는 햇빛")
+    /**
+     * "앉은 쪽 기준 햇빛"·해 방향 카드의 설명 글이 띄어쓰기·줄바꿈 사이에서만 줄을 바꾼다.
+     * [required]의 글은 화면에 반드시 있어야 하고(조용히 건너뛰지 않는다), 나머지 설명 글은 있으면 함께 본다. 확인한 글을 돌려준다.
+     */
+    private fun assertCardBodiesBreakBetweenWords(required: List<String> = listOf("햇빛을 받는 시간이에요")): List<String> {
+        val bodies = (required + listOf("대기·접근 시간", "옆 창으로 드는 햇빛")).distinct()
         return bodies.flatMap { fragment ->
-            compose.onAllNodes(hasText(fragment, substring = true), useUnmergedTree = true).fetchSemanticsNodes().map { node ->
+            val nodes = compose.onAllNodes(hasText(fragment, substring = true), useUnmergedTree = true).fetchSemanticsNodes()
+            if (fragment in required) assertTrue("card body '$fragment' is shown", nodes.isNotEmpty())
+            nodes.map { node ->
                 val layouts = mutableListOf<TextLayoutResult>()
                 node.config.getOrNull(SemanticsActions.GetTextLayoutResult)!!.action!!.invoke(layouts)
                 val layout = layouts.single()
@@ -115,7 +120,8 @@ class ResultSunDiagramWrapTest {
 
     @Test fun carLarge() {
         render(90.0, 1.5f, car = true)
-        assertDiagramLabelsOneLine()
+        val labels = assertDiagramLabelsOneLine()
+        assertTrue(labels.toString(), "그늘" in labels)
         assertTrue(assertCardBodiesBreakBetweenWords().isNotEmpty())
     }
 }
