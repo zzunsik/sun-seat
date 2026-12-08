@@ -41,8 +41,9 @@ data class MapState(
     /** 카메라 모드·맞춤 횟수가 바뀌면 알린다(#141: 사용자가 옮긴 뒤 "지도 맞춤"). */
     val onCameraStatus: ((CameraStatus) -> Unit)? = null,
     /**
-     * #247: 맞춘 뒤 뷰 크기·배율·표식 크기(글자 크기)가 바뀌면 다시 맞춘다([refitCamera]). 결과 화면 지도만 켠다.
-     * 후보 목록·입력·지도 선택·햇빛 따라가기 지도는 실기기 확인 전이라 끈 채로 둔다(#255).
+     * #247: 맞춘 뒤 뷰 크기·배율·표식 크기(글자 크기)가 바뀌면 다시 맞춘다([refitCamera]). 결과 화면 지도(#247)와
+     * 후보 목록·입력·햇빛 따라가기 지도(#255)가 켠다. 정책이 맞춘 카메라(Fitted)만 바로잡으므로 사용자가 옮긴 지도·따라가기·가운데 두기는 그대로다.
+     * 지도 선택(#85)은 핀을 가운데 두는 지도라 맞춤이 없어 끈 채로 둔다.
      */
     val refitOnMeasure: Boolean = false,
 )
@@ -272,6 +273,8 @@ internal val MapHiddenMarksKey = androidx.compose.ui.semantics.SemanticsProperty
 internal val MapAvailabilityKey = androidx.compose.ui.semantics.SemanticsPropertyKey<MapAvailability>("MapAvailability")
 /** 카메라 정책의 보이는 영역(px, 지도 뷰 기준, 테스트 관측용, #168). */
 internal val MapVisibleAreaKey = androidx.compose.ui.semantics.SemanticsPropertyKey<ScreenBox>("MapVisibleArea")
+/** 화면이 지도에 다시 맞춤([MapState.refitOnMeasure])을 켰는지(#255, 테스트 관측용). 카카오 지도의 첫 배율 오차는 테스트 지도에 없어 화면 테스트가 이 값으로 본다. */
+internal val MapRefitOnMeasureKey = androidx.compose.ui.semantics.SemanticsPropertyKey<Boolean>("MapRefitOnMeasure")
 
 /**
  * 카메라 맞춤 틀(px). 지도 여백 [top]·[bottom]·[left]·[right]와 네 변에 같이 들어가는 맞춤 [inset]. [side]는 이름표가 없을 때의 좌우 여백이다.
