@@ -4,6 +4,9 @@ import androidx.compose.ui.res.stringResource
 import com.sunseat.app.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,6 +20,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -38,6 +46,12 @@ import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
 import kotlin.math.cos
 import kotlin.math.sin
+
+/**
+ * 테스트가 도식 글자(좌우 이름·노출 알약·추천 라벨)의 줄바꿈 결과를 받는 곳. 도식은 낭독을 한 문장으로 바꾸므로(`clearAndSetSemantics`)
+ * 이 글자들은 의미 트리에 없다(#243). 앱에서는 null이다.
+ */
+internal val LocalDiagramTextLayout = staticCompositionLocalOf<((TextLayoutResult) -> Unit)?> { null }
 
 /** 해가 주로 있는 곳. */
 enum class DiagramSun { LEFT, RIGHT, AHEAD }
@@ -73,19 +87,50 @@ fun SeatSunDiagram(
     } + (recommended?.let { if (it == Side.LEFT) stringResource(R.string.diagram_recommend_left) else stringResource(R.string.diagram_recommend_right) } ?: "")
     val desc = baseDesc + (if (bus) stringResource(R.string.seat_diagram_bus) else "") +
         (spot?.let { stringResource(R.string.seat_diagram_spot, stringResource(if (it.side == Side.LEFT) R.string.common_left else R.string.common_right), stringResource(when (it.zone) { SeatZone.FRONT_MIDDLE -> R.string.seat_front_middle; SeatZone.MIDDLE_REAR -> R.string.seat_middle_rear; else -> R.string.common_recommend })) } ?: "")
-    Row(
-        modifier
-            .fillMaxWidth()
-            .height(Sizes.diagramHeight)
-            .clearAndSetSemantics { contentDescription = desc },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
-    ) {
-        SideLabel(stringResource(R.string.common_left), states.first, recommended == Side.LEFT, alignEnd = true, modifier = Modifier.weight(1f))
-        Vehicle(sun, states, recommended, car, Modifier.width(Sizes.vehicleWidth).fillMaxHeight(), sunVisible, bus, spot)
-        SideLabel(stringResource(R.string.common_right), states.second, recommended == Side.RIGHT, alignEnd = false, modifier = Modifier.weight(1f))
+    val sunLabel = stringResource(R.string.common_sun)
+    val shadeLabel = stringResource(R.string.common_shade)
+    val recommendLabel = stringResource(R.string.common_recommend)
+    val measurer = rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.labelMedium
+    val density = LocalDensity.current
+    // 측정은 Row 바깥에서 한다: Row는 높이를 내용에 맞추려고 intrinsic을 묻는데, BoxWithConstraints는 intrinsic을 지원하지 않는다.
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val column = (maxWidth - Sizes.vehicleWidth - Spacing.m * 2) / 2
+        fun fits(text: String, withIconExtra: Dp) =
+            with(density) { measurer.measure(text, labelStyle, softWrap = false).size.width.toDp() } + withIconExtra <= column
+        val icons = LabelIcons(
+            sun = fits(sunLabel, PillIconExtra),
+            shade = fits(shadeLabel, PillIconExtra),
+            recommend = fits(recommendLabel, RecommendIconExtra),
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                // 큰 글자에서 옆 라벨이 148dp를 넘으면 도식이 내용 높이만큼 늘어난다(DESIGN 4.4 재배치, #243). 그 전에는 추천 라벨이 눌려 잘렸다.
+                .heightIn(min = Sizes.diagramHeight)
+                .height(IntrinsicSize.Min)
+                .clearAndSetSemantics { contentDescription = desc },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+        ) {
+            SideLabel(stringResource(R.string.common_left), states.first, recommended == Side.LEFT, alignEnd = true, icons, modifier = Modifier.weight(1f))
+            Vehicle(sun, states, recommended, car, Modifier.width(Sizes.vehicleWidth).fillMaxHeight(), sunVisible, bus, spot)
+            SideLabel(stringResource(R.string.common_right), states.second, recommended == Side.RIGHT, alignEnd = false, icons, modifier = Modifier.weight(1f))
+        }
     }
 }
+
+/**
+ * 도식 옆 라벨(노출 알약·추천)에 아이콘을 둘지. 라벨은 단어 중간에서 꺾지 않는다(DESIGN 4.4, #243):
+ * 글자(`labelMedium` 한 줄)와 아이콘·여백이 옆 칸 폭에 함께 들어가지 않으면(320dp·1.5배) 아이콘을 빼고 글자만 둔다.
+ * 해·그늘은 알약 위 큰 아이콘과 알약 색·글자로, 추천은 테두리 캡슐과 글자·좌석 테두리로 여전히 구분된다.
+ */
+private class LabelIcons(val sun: Boolean, val shade: Boolean, val recommend: Boolean)
+
+/** 노출 알약에서 글자 외 폭: 아이콘 + 간격 + 좌우 여백(`ExposurePill`). */
+private val PillIconExtra = Sizes.iconSmall + Sizes.pillGap + Spacing.m * 2
+/** 추천 라벨에서 글자 외 폭: 체크 아이콘 + 간격 + 좌우 여백. */
+private val RecommendIconExtra = Sizes.iconSmall + Spacing.xs + Spacing.s * 2
 
 private enum class SideState { SUN, SHADE, SIMILAR }
 
@@ -96,9 +141,11 @@ private fun DiagramSun.state(side: Side): SideState = when (this) {
 }
 
 @Composable
-private fun SideLabel(side: String, state: SideState, recommended: Boolean, alignEnd: Boolean, modifier: Modifier = Modifier) {
+private fun SideLabel(side: String, state: SideState, recommended: Boolean, alignEnd: Boolean, icons: LabelIcons, modifier: Modifier = Modifier) {
     val c = SunSeatTheme.colors
     val scheme = SunSeatTheme.scheme
+    val probe = LocalDiagramTextLayout.current
+    val onTextLayout: (TextLayoutResult) -> Unit = { probe?.invoke(it) }
     Column(
         modifier,
         horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
@@ -109,11 +156,11 @@ private fun SideLabel(side: String, state: SideState, recommended: Boolean, alig
             SideState.SHADE -> Icon(SunSeatIcons.Shade, contentDescription = null, tint = c.shade, modifier = Modifier.size(Sizes.iconLarge))
             SideState.SIMILAR -> Unit
         }
-        Text(side, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+        Text(side, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface, onTextLayout = onTextLayout)
         when (state) {
-            SideState.SUN -> ExposurePill(Exposure.Sun, stringResource(R.string.common_sun))
-            SideState.SHADE -> ExposurePill(Exposure.Shade, stringResource(R.string.common_shade))
-            SideState.SIMILAR -> Text(stringResource(R.string.common_similar), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+            SideState.SUN -> ExposurePill(Exposure.Sun, stringResource(R.string.common_sun), icon = icons.sun, onTextLayout = onTextLayout)
+            SideState.SHADE -> ExposurePill(Exposure.Shade, stringResource(R.string.common_shade), icon = icons.shade, onTextLayout = onTextLayout)
+            SideState.SIMILAR -> Text(stringResource(R.string.common_similar), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, onTextLayout = onTextLayout)
         }
         if (recommended) {
             Row(
@@ -123,8 +170,8 @@ private fun SideLabel(side: String, state: SideState, recommended: Boolean, alig
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
-                Icon(painterResource(R.drawable.ic_ms_check), contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(Sizes.iconSmall))
-                Text(stringResource(R.string.common_recommend), style = MaterialTheme.typography.labelMedium, color = scheme.onSurface)
+                if (icons.recommend) Icon(painterResource(R.drawable.ic_ms_check), contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(Sizes.iconSmall))
+                Text(stringResource(R.string.common_recommend), style = MaterialTheme.typography.labelMedium, color = scheme.onSurface, onTextLayout = onTextLayout)
             }
         }
     }

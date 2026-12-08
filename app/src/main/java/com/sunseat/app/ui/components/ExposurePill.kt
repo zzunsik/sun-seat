@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextLayoutResult
 import com.sunseat.app.ui.icons.SunSeatIcons
 import com.sunseat.app.ui.theme.CapsuleShape
 import com.sunseat.app.ui.theme.Sizes
@@ -20,13 +21,15 @@ import com.sunseat.app.ui.theme.SunSeatTheme
 
 enum class Exposure { Sun, Shade }
 
-/** 햇빛·그늘 시간 알약. 색과 함께 아이콘·글자로 구분한다. */
+/** 햇빛·그늘 시간 알약. 색과 함께 아이콘·글자로 구분한다. [icon]이 false면 글자만 둔다(폭이 좁은 해 방향 도식, #243). */
 @Composable
 fun ExposurePill(
     exposure: Exposure,
     text: String,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    icon: Boolean = true,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
     val c = SunSeatTheme.colors
     val (bg, fg) = when (exposure) {
@@ -41,12 +44,12 @@ fun ExposurePill(
         horizontalArrangement = Arrangement.spacedBy(Sizes.pillGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
+        if (icon) Icon(
             imageVector = if (exposure == Exposure.Sun) SunSeatIcons.Sun else SunSeatIcons.Shade,
             contentDescription = null,
             tint = fg,
             modifier = Modifier.size(Sizes.iconSmall),
         )
-        Text(text, style = MaterialTheme.typography.labelMedium, color = fg)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = fg, onTextLayout = onTextLayout)
     }
 }
