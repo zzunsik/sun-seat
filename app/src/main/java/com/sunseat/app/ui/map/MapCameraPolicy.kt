@@ -294,14 +294,25 @@ internal data class FitBasis(val width: Float, val height: Float, val scale: Map
 
 internal val CameraInput.fitBasis: FitBasis get() = FitBasis(viewport.width, viewport.height, scale, footprints)
 
+/** #277: 따라가기 맞춤의 근거. 차량 둘레(2×반경)는 표식 발자국을 쓰지 않으므로 뷰 크기·배율만 본다(글자 크기만 바뀌면 다시 맞추지 않는다). */
+internal val CameraInput.followBasis: FitBasis get() = FitBasis(viewport.width, viewport.height, scale, emptyList())
+
 /**
  * #247: 정책이 맞춘 뒤([CameraMode.Fitted]) 맞춤의 근거가 [basis]에서 바뀌었으면 지금 입력으로 다시 맞춘 카메라. 그대로면 null.
  * 카카오 지도는 새로 만든 직후 잰 첫 배율이 틀릴 수 있고(재구성 직후 SDK 줌과 화면 투영이 아직 다른 카메라), 카메라 이동이 끝나야 바른 값을 잰다.
- * 글자 크기가 바뀌면 표식 크기가 바뀐다. 사용자가 옮긴 지도·따라가기·가운데 두기는 건드리지 않는다.
+ * 글자 크기가 바뀌면 표식 크기가 바뀐다. 사용자가 옮긴 지도·가운데 두기는 건드리지 않는다.
+ *
+ * #277: 따라가는 중([CameraMode.Following])에는 따라가기를 맞춘 뒤 뷰 크기·배율([followBasis])이 바뀌었을 때만 차량 둘레를 다시 맞춘다(FRAME_FOLLOW).
+ * 따라가기는 시작할 때 잰 배율로 줌을 정하고 이후에는 가운데만 옮기므로(#146), 첫 배율이 틀리면 틀린 줌이 남았다. 배율이 같으면 줌을 그대로 둔다.
  */
 internal fun refitCamera(mode: CameraMode, basis: FitBasis?, input: CameraInput): CameraPosition? {
-    if (mode !is CameraMode.Fitted || basis == null || basis.sameAs(input.fitBasis)) return null
-    return cameraPolicy(mode, CameraRequest.Fit(FitReason.INITIAL), input).move?.takeIf { it != input.current }
+    if (basis == null) return null
+    val move = when (mode) {
+        is CameraMode.Fitted -> if (basis.sameAs(input.fitBasis)) null else cameraPolicy(mode, CameraRequest.Fit(FitReason.INITIAL), input).move
+        CameraMode.Following -> if (basis.sameAs(input.followBasis)) null else input.followTarget?.let { at -> frameAround(at, input) }
+        else -> null
+    }
+    return move?.takeIf { it != input.current }
 }
 
 /** 정책 결과: 옮길 카메라(없으면 그대로)와 다음 모드. */

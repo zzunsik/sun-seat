@@ -239,7 +239,9 @@ class OtherMapsRefitTest {
     }
 
     @Test fun followingSimulationMapKeepsFollowing() {
-        // #146: 따라가는 동안은 차량 둘레를 따라가기 규칙대로 둔다. 다시 맞춤은 경로·차량 둘레 맞춤(Fitted)만 바로잡는다.
+        // #146: 따라가는 동안은 차량 둘레를 따라가기 규칙대로 둔다(모드는 Following 그대로).
+        // 테스트 기대값 변경(#277): 다시 잰 배율이 따라가기를 맞춘 배율과 다르면 따라가는 중에도 차량 둘레를 그 배율로 다시 맞춘다(FRAME_FOLLOW).
+        // 재구성 뒤 첫 배율이 틀리면 따라가기 줌이 틀린 채 남았기 때문이다. 배율이 같고 글자 크기만 바뀌면 옮기지 않는다(차량 둘레는 표식 발자국을 쓰지 않는다).
         val random = Random(2560)
         repeat(50) {
             val s = simulationState(random, following = true)
@@ -247,7 +249,11 @@ class OtherMapsRefitTest {
             val policy = MapFitPolicy()
             val camera = policy.apply(s, input(s, v, scale, 1f, null), null)
             assertEquals(CameraMode.Following, policy.mode)
-            assertNull(policy.update(s, input(s, v, MapScale(scale.worldPxAtZero * 2), 1.5f, camera)))
+            assertNull(policy.update(s, input(s, v, scale, 1.5f, camera)))
+            val remeasured = MapScale(scale.worldPxAtZero * 2)
+            val vehicle = s.followTarget!!
+            val expected = centerCamera(vehicle, fitCamera(followBounds(vehicle).map { Footprint(it) }, v, remeasured, 0f)!!.zoom, v, remeasured)
+            assertEquals(expected, policy.update(s, input(s, v, remeasured, 1.5f, camera)))
             assertEquals(CameraMode.Following, policy.mode)
         }
     }
