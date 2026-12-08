@@ -72,7 +72,7 @@ interface SavedRoutesRepository {
     suspend fun restore(removed: RemovedSavedRoute)
 }
 
-/** 설정과 같은 DataStore의 독립 키에 저장한다. 기기에만 두고 서버로 보내지 않는다(docs/requirements.md 4.1·4.5). */
+/** 설정과 같은 DataStore의 독립 키에 저장한다. 기기에만 두고 서버로 보내지 않는다(docs/requirements.md 4.1·4.6). */
 class DataStoreSavedRoutesRepository(
     private val store: DataStore<Preferences>,
     scope: CoroutineScope,
