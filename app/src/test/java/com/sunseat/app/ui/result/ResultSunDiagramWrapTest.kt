@@ -156,6 +156,12 @@ class ResultSunDiagramWrapTest {
         captureSunCard("해는 주로 진행 방향 오른쪽에 있어요", "result_sun_side_small_huge_light")
     }
 
+    @Test fun transitRightSunHugeDark() {
+        render(90.0, 2f, dark = true)
+        assertTrue(assertDiagramLabelsOneLine().toString(), "오른쪽" in diagramLayouts)
+        captureSunCard("해는 주로 진행 방향 오른쪽에 있어요", "result_sun_side_small_huge_dark")
+    }
+
     @Test fun transitAheadSunHuge() {
         render(0.0, 2f)
         val labels = assertDiagramLabelsOneLine()

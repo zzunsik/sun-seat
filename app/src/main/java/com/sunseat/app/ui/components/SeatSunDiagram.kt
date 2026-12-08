@@ -114,9 +114,9 @@ fun SeatSunDiagram(
         val stacked = !(fitsIn(sideColumn, leftName, 0.dp, nameStyle) && fitsIn(sideColumn, rightName, 0.dp, nameStyle) &&
             stateFits(states.first) && stateFits(states.second) &&
             (recommended == null || fitsIn(sideColumn, recommendLabel, RecommendPaddingH * 2)))
-        // 아래 두 칸은 320dp에서 약 122dp라 글자 2배(Android 최대)에서도 라벨 한 어절이 들어간다. 그보다 좁은 칸은 더 옮길 곳이 없어
+        // 아래 두 칸은 320dp에서 약 120dp라 글자 2배(Android 최대)에서도 라벨 한 어절이 들어간다. 그보다 좁은 칸은 더 옮길 곳이 없어
         // 어절 안에서라도 줄을 바꿔 잘리지 않게 둔다(DESIGN 4.4).
-        val column = if (stacked) (maxWidth - Spacing.m) / 2 else sideColumn
+        val column = if (stacked) (maxWidth - StackedColumnGap) / 2 else sideColumn
         val sunIcon = fitsIn(column, sunLabel, exposurePillIconChrome())
         val shadeIcon = fitsIn(column, shadeLabel, exposurePillIconChrome())
         // 한 도식 안에서 아이콘 규칙이 섞이지 않게, 알약 아이콘이 하나라도 빠지면 추천 체크도 뺀다.
@@ -135,7 +135,7 @@ fun SeatSunDiagram(
                 verticalArrangement = Arrangement.spacedBy(Spacing.m),
             ) {
                 Vehicle(sun, states, recommended, car, Modifier.width(Sizes.vehicleWidth).height(Sizes.diagramHeight), sunVisible, bus, spot)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(StackedColumnGap)) {
                     SideLabel(leftName, states.first, recommended == Side.LEFT, alignEnd = true, icons, modifier = Modifier.weight(1f))
                     SideLabel(rightName, states.second, recommended == Side.RIGHT, alignEnd = false, icons, modifier = Modifier.weight(1f))
                 }
@@ -165,6 +165,9 @@ fun SeatSunDiagram(
  * 해·그늘은 알약 위 큰 아이콘과 알약 색·글자로, 추천은 테두리 캡슐과 글자·좌석 테두리로 여전히 구분된다.
  */
 private class LabelIcons(val sun: Boolean, val shade: Boolean, val recommend: Boolean)
+
+/** 라벨을 도식 아래로 옮겼을 때 좌우 칸 사이. 칸 안 세로 간격(`Spacing.s`)보다 넓혀 "왼쪽 오른쪽"이 한 줄 글처럼 이어 읽히지 않게 한다(#252 디자인 리뷰). */
+private val StackedColumnGap = Spacing.l
 
 /** 추천 라벨 좌우 여백. */
 private val RecommendPaddingH = Spacing.s
