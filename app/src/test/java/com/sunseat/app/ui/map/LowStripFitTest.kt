@@ -101,6 +101,9 @@ class LowStripFitTest {
      * ② 없으면 경로 상자가 맞춤 틈 안쪽에 드는 가장 큰 줌에서 경로 상자가 보이는 영역 가운데에 들고,
      * ③ 경로 상자마저 들지 않으면 지도 최소 줌에서 경로 상자 가운데가 보이는 영역 가운데다.
      */
+    /** 성질 테스트가 지난 분기(① 모두 듦, ② 경로 상자만 듦, ③ 최소 줌 가운데) 횟수. */
+    private val branches = IntArray(3)
+
     private fun assertLowStripFit(state: MapState, v: Viewport, scale: MapScale, mapMinZoom: Int, case: String) {
         val requested = request(state, v, scale, mapMinZoom)
         assertTrue("$case: requested zoom ${requested.zoom} within the map's reachable range $mapMinZoom..$FIT_MAX_ZOOM", requested.zoom in mapMinZoom..FIT_MAX_ZOOM)
@@ -110,16 +113,19 @@ class LowStripFitTest {
         val routeFitZoom = (FIT_MAX_ZOOM downTo mapMinZoom).firstOrNull { routeFits(state, v, scale, it) }
         when {
             allFitZoom != null -> {
+                branches[0]++
                 assertEquals("$case: largest zoom where every footprint fits", allFitZoom, camera.zoom)
                 val boxes = state.layoutFootprints(markSizes, scale)(camera.zoom).map { camera.screenBox(it, v.width, v.height, scale) }
                 assertTrue("$case: every footprint inside at zoom ${camera.zoom}", boxes.all { inside(it, v, gap(v)) })
             }
             routeFitZoom != null -> {
+                branches[1]++
                 assertEquals("$case: largest zoom where the route box fits", routeFitZoom, camera.zoom)
                 assertTrue("$case: route box $route inside visible ${v.visibleTop}..${v.visibleBottom} at zoom ${camera.zoom}", inside(route, v, gap(v)))
                 assertTrue("$case: route box $route centred in the visible area", centered(route, v))
             }
             else -> {
+                branches[2]++
                 assertEquals("$case: farthest reachable zoom", mapMinZoom, camera.zoom)
                 assertTrue("$case: route box $route centred in the visible area", centered(route, v))
             }
@@ -201,5 +207,14 @@ class LowStripFitTest {
             assertLowStripFit(state, v, if (kakao) kakaoScale else testMapScale, if (kakao) kakaoMinZoom else FIT_MIN_ZOOM,
                 "case $n (${v.visibleHeight.toInt()}px strip, ${"%.1f".format(km)}km, ${if (kakao) "kakao" else "test map"})")
         }
+        assertTrue("every branch exercised (all fit, route only, farthest zoom): ${branches.toList()}", branches.all { it > 0 })
+    }
+
+    /** 지도 최소 줌이 맞춤 상한보다 크면 상한 대신 최소 줌을 요청한다(지도가 갈 수 없는 줌은 요청하지 않는다). */
+    @Test fun aMapMinimumAboveTheFitCeilingIsStillRespected() {
+        val v = Viewport(1080f, 1581f, bottom = 1320f)
+        val state = MapState(origin = seoulStation, destination = gangnam, showDecorations = false, automaticFit = false)
+        val input = CameraInput(v, kakaoScale, state.footprints(markerSizes), state.fitTarget, gap(v), footprintsAt = state.layoutFootprints(markSizes, kakaoScale), minZoom = FIT_MAX_ZOOM + 2)
+        assertEquals(FIT_MAX_ZOOM + 2, cameraPolicy(CameraMode.Unset, CameraRequest.Fit(FitReason.INITIAL), input).move?.zoom)
     }
 }

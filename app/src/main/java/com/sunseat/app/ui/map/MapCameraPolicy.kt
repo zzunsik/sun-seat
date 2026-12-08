@@ -125,18 +125,19 @@ private fun centerBox(box: WorldBox, zoom: Int, viewport: Viewport, s: Double): 
 /** [fitCamera]와 같되 발자국이 줌마다 다르다(표식 배치는 화면 거리에 따라 바뀐다, #170). */
 internal fun fitCamera(footprintsAt: (Int) -> List<Footprint>, viewport: Viewport, scale: MapScale, gap: Float, maxZoom: Int = FIT_MAX_ZOOM, minZoom: Int = FIT_MIN_ZOOM): CameraPosition? {
     if (!viewport.ready) return null
-    val lowest = minOf(minZoom, maxZoom)
+    // 지도 최소 줌이 맞춤 상한보다 크면 상한을 올린다: 지도가 갈 수 없는 줌은 요청하지 않는다(#276).
+    val highest = maxOf(maxZoom, minZoom)
     val roomX = (viewport.visibleWidth - 2 * gap).toDouble()
     val roomY = (viewport.visibleHeight - 2 * gap).toDouble()
     fun fits(box: WorldBox) = box.right - box.left <= roomX && box.bottom - box.top <= roomY
-    for (zoom in maxZoom downTo lowest) {
+    for (zoom in highest downTo minZoom) {
         val footprints = footprintsAt(zoom)
         if (footprints.isEmpty()) return null
         val s = scale.worldPx(zoom)
         val box = worldBox(footprints, s)
         if (fits(box)) return centerBox(box, zoom, viewport, s)
     }
-    return routeOnlyFit(footprintsAt(lowest), viewport, scale, ::fits, maxZoom, lowest)
+    return routeOnlyFit(footprintsAt(minZoom), viewport, scale, ::fits, highest, minZoom)
 }
 
 /**
