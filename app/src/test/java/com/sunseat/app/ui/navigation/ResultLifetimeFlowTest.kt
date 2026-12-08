@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,10 +19,17 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.sunseat.app.R
 import com.sunseat.app.SunSeatContent
+import com.sunseat.app.data.network.ApiResult
 import com.sunseat.app.domain.BenchPreference
+import com.sunseat.app.domain.weather.ForecastSlot
+import com.sunseat.app.domain.weather.KMA_ZONE
 import com.sunseat.app.ui.map.LocalMapRenderer
 import com.sunseat.app.ui.map.MapRenderer
 import java.time.Instant
+import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.update
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -117,9 +125,11 @@ class ResultLifetimeFlowTest {
         val withOneResult = settings.subscriptionCount.value
         listOf(37, 38, 39).forEach(::changeDeparture)
         // 시각을 세 번 바꿔도 설정을 구독하는 결과 ViewModel은 지금 시각의 하나뿐이다.
+        // 정리된 구독이 끝나기를 잠깐 기다린 뒤 센다(고치기 전에는 앞 시각 셋이 남아 3 많다).
+        compose.waitUntil(10_000) { settings.subscriptionCount.value <= withOneResult }
         assertEquals(withOneResult, settings.subscriptionCount.value)
 
-        // 자리 선호를 바꾸면 그 하나만 다시 계산하고, 화면은 마지막 시각의 결과를 그대로 보인다.
+        // 자리 선호를 바꿔도 구독(= 다시 계산할 결과 ViewModel)은 그 하나뿐이고, 화면은 마지막 시각 그대로다.
         settings.update { it.copy(benchPreference = BenchPreference.MIN_TOTAL) }
         compose.waitForIdle()
         waitForText(text(R.string.result_legs))
@@ -127,7 +137,47 @@ class ResultLifetimeFlowTest {
         assertEquals(withOneResult, settings.subscriptionCount.value)
     }
 
-    /** 결과 화면을 떠나면 결과 ViewModel도 정리된다(바뀌지 않은 동작). 다시 들어오면 새로 하나만 생긴다. */
+    /** 예보를 기다리는 중에 출발 시각을 바꾸면 앞 시각의 날씨 요청은 취소되고, 새 시각 기준 안내가 나온다. */
+    @Test fun changingDepartureCancelsThePreviousWeatherRequest() {
+        val graph = launch()
+        val gate = CompletableDeferred<Unit>()
+        val started = AtomicInteger()
+        val cancelled = AtomicInteger()
+        graph.forecast.answer = { _, _ ->
+            started.incrementAndGet()
+            try {
+                gate.await()
+            } catch (e: CancellationException) {
+                cancelled.incrementAndGet()
+                throw e
+            }
+            ApiResult.Success(slots(14..16))
+        }
+        openResult()
+        compose.waitUntil(10_000) { started.get() > 0 }
+        val first = started.get()
+        changeDeparture(37)
+        // 고치기 전에는 앞 ViewModel이 남아 요청을 계속 기다린다(취소 0).
+        compose.waitUntil(10_000) { cancelled.get() >= first }
+        gate.complete(Unit)
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("result_weather_notice").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(compose.onAllNodesWithText(text(R.string.result_weather_cloudy)).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodes(hasText("15:37", substring = true)).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    /** 11-17 09시부터 사흘 치 매시 예보. [cloudyHours](한국 시각)는 흐림, 나머지는 맑음. */
+    private fun slots(cloudyHours: IntRange): List<ForecastSlot> {
+        val start = LocalDate.of(2026, 11, 17).atTime(9, 0).atZone(KMA_ZONE)
+        return (0 until 72).map { h ->
+            val at = start.plusHours(h.toLong())
+            ForecastSlot(at.toInstant(), sky = if (at.hour in cloudyHours) 4 else 1, pty = 0)
+        }
+    }
+
+    /**
+     * 바뀌지 않아야 하는 동작: 시각을 바꾼 뒤 결과 화면을 떠나면 결과 ViewModel도 정리되고, 다시 들어오면 새로 하나만 생긴다.
+     * 고치기 전에도 통과한다(화면을 떠나면 항목 store 전체가 정리됐다). 회귀 확인은 위 두 테스트가 한다.
+     */
     @Test fun leavingAndReenteringTheResultKeepsOneResultViewModel() {
         val graph = launch()
         openResult()
