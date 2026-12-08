@@ -43,7 +43,7 @@ scripts/device-smoke.sh -s <serial> --flows 2,4          # 일부 흐름만
 
 머리 줄 "앱:"에 설치된 앱의 `versionName`·`versionCode`와 빌드 종류(debug/release, 패키지의 `DEBUGGABLE` 표시로 판단)를 적는다.
 
-자체 테스트: `bash scripts/device-smoke-test.sh`. 가짜 adb로 인자 해석, 설치 실패 안내, 버전·빌드 종류 확인, 설정 복원, 머리 줄을 본다. 기기는 쓰지 않고 CI(`release-version` job)가 매번 돌린다. 스크립트를 고치면 함께 고친다.
+자체 테스트: `bash scripts/device-smoke-test.sh`. 가짜 adb로 인자 해석, 설치 실패 안내, 버전·빌드 종류 확인, 설정 복원, 머리 줄, 준비 단계에서 누르는 칸, 잘린 검색어 다시 넣기·실패 줄(#266)을 본다. 기기는 쓰지 않고 CI(`release-version` job)가 매번 돌린다. 스크립트를 고치면 함께 고친다.
 
 ### 공용 기기 잠금
 
@@ -75,6 +75,8 @@ scripts/device-smoke.sh -s <serial> --apk app/build/outputs/apk/release/sun-seat
 ## 흐름과 판정
 
 모든 위치는 화면 px이며, 출력에 dp를 함께 적는다. 검색은 공개 장소(서울역 → 강남역)만 쓴다. `adb input text`가 한글을 넣지 못해 영문 이름(`Seoul Station`, `Gangnam Station`)으로 찾고 결과에서 `서울역`, `강남역 …`을 고른다.
+
+검색어는 검색 칸(`EditText`)에 포커스가 간 뒤 넣고, 넣은 뒤 칸의 글자를 읽어 검색어와 같은지 본다. 기기에서 `input text`의 뒤쪽 글자가 칸에 닿지 않아(`Gang`, `Gangnam Stati`) 후보가 나오지 않은 적이 있다(#266). 다르면 지우고 다시 넣고(세 번까지, 다시 넣을 때마다 들어간 글자를 출력), 끝내 다르면 준비·흐름 8의 실패 줄에 넣으려던 글자와 들어간 글자를 적는다.
 
 | 흐름 | 조작 | 판정 | 관련 |
 | --- | --- | --- | --- |
