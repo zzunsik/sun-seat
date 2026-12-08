@@ -88,38 +88,70 @@ internal fun CameraPosition.screenBox(footprint: Footprint, width: Float, height
     return ScreenBox(x + footprint.box.left, y + footprint.box.top, x + footprint.box.right, y + footprint.box.bottom)
 }
 
-/** 맞춤 줌 범위. 최대 17은 카카오 `fitMapPoints`에 쓰던 상한(거리 단위)이다. */
+/**
+ * 맞춤 줌 범위. 최대 17은 카카오 `fitMapPoints`에 쓰던 상한(거리 단위)이다. 최소 1은 테스트 지도의 하한이고, 카카오 지도는 SDK가 알려 주는
+ * 최소 줌([CameraInput.minZoom])을 쓴다(#276: 카카오 지도는 그보다 낮은 줌 요청을 최소 줌에서 멈춘다).
+ */
 internal const val FIT_MAX_ZOOM = 17
 internal const val FIT_MIN_ZOOM = 1
 
 /**
  * 발자국 [footprints]가 모두 보이는 영역 안(네 변 [gap] 안쪽)에 드는 가장 큰 정수 줌과, 그 줌에서 발자국 묶음을 보이는 영역 가운데에 두는 카메라.
- * 가장 작은 줌에서도 들지 않으면 그 줌에서 가운데에 둔다. 발자국이 없거나 뷰 크기를 모르면 null.
+ * 어느 줌에서도 들지 않으면 [routeOnlyFit]을 따른다. 발자국이 없거나 뷰 크기를 모르면 null.
  */
 internal fun fitCamera(footprints: List<Footprint>, viewport: Viewport, scale: MapScale, gap: Float, maxZoom: Int = FIT_MAX_ZOOM, minZoom: Int = FIT_MIN_ZOOM): CameraPosition? =
     if (footprints.isEmpty()) null else fitCamera({ footprints }, viewport, scale, gap, maxZoom, minZoom)
 
+/** 세계 px 상자. 높은 줌의 세계 px는 Float로 담으면 정밀도가 모자라 Double로 둔다. */
+private class WorldBox(val left: Double, val top: Double, val right: Double, val bottom: Double)
+
+/** 발자국 묶음의 세계 px 상자(줌 배율 [s]). */
+private fun worldBox(footprints: List<Footprint>, s: Double): WorldBox {
+    val xs = footprints.map { Mercator.x(it.at.longitude) * s }
+    val ys = footprints.map { Mercator.y(it.at.latitude) * s }
+    return WorldBox(
+        footprints.indices.minOf { xs[it] + footprints[it].box.left }, footprints.indices.minOf { ys[it] + footprints[it].box.top },
+        footprints.indices.maxOf { xs[it] + footprints[it].box.right }, footprints.indices.maxOf { ys[it] + footprints[it].box.bottom },
+    )
+}
+
+/** 세계 px 상자 [box]의 가운데를 보이는 영역 가운데에 두는 줌 [zoom]의 카메라. 카메라 가운데는 뷰 가운데이므로 두 가운데의 차이만큼 옮긴다. */
+private fun centerBox(box: WorldBox, zoom: Int, viewport: Viewport, s: Double): CameraPosition {
+    val centerX = (box.left + box.right) / 2.0 + (viewport.width / 2 - (viewport.visibleLeft + viewport.visibleRight) / 2)
+    val centerY = (box.top + box.bottom) / 2.0 + (viewport.height / 2 - (viewport.visibleTop + viewport.visibleBottom) / 2)
+    return CameraPosition(LatLng(Mercator.latitude(centerY / s), Mercator.longitude(centerX / s)), zoom)
+}
+
 /** [fitCamera]와 같되 발자국이 줌마다 다르다(표식 배치는 화면 거리에 따라 바뀐다, #170). */
 internal fun fitCamera(footprintsAt: (Int) -> List<Footprint>, viewport: Viewport, scale: MapScale, gap: Float, maxZoom: Int = FIT_MAX_ZOOM, minZoom: Int = FIT_MIN_ZOOM): CameraPosition? {
     if (!viewport.ready) return null
+    val lowest = minOf(minZoom, maxZoom)
     val roomX = (viewport.visibleWidth - 2 * gap).toDouble()
     val roomY = (viewport.visibleHeight - 2 * gap).toDouble()
-    for (zoom in maxZoom downTo minZoom) {
+    fun fits(box: WorldBox) = box.right - box.left <= roomX && box.bottom - box.top <= roomY
+    for (zoom in maxZoom downTo lowest) {
         val footprints = footprintsAt(zoom)
         if (footprints.isEmpty()) return null
-        val xs = footprints.map { Mercator.x(it.at.longitude) }
-        val ys = footprints.map { Mercator.y(it.at.latitude) }
         val s = scale.worldPx(zoom)
-        val left = footprints.indices.minOf { xs[it] * s + footprints[it].box.left }
-        val right = footprints.indices.maxOf { xs[it] * s + footprints[it].box.right }
-        val top = footprints.indices.minOf { ys[it] * s + footprints[it].box.top }
-        val bottom = footprints.indices.maxOf { ys[it] * s + footprints[it].box.bottom }
-        if ((right - left <= roomX && bottom - top <= roomY) || zoom == minZoom) {
-            // 발자국 묶음의 가운데(세계 px)를 보이는 영역 가운데에 둔다. 카메라 가운데는 뷰 가운데이므로 두 가운데의 차이만큼 옮긴다.
-            val centerX = (left + right) / 2 + (viewport.width / 2 - (viewport.visibleLeft + viewport.visibleRight) / 2)
-            val centerY = (top + bottom) / 2 + (viewport.height / 2 - (viewport.visibleTop + viewport.visibleBottom) / 2)
-            return CameraPosition(LatLng(Mercator.latitude(centerY / s), Mercator.longitude(centerX / s)), zoom)
-        }
+        val box = worldBox(footprints, s)
+        if (fits(box)) return centerBox(box, zoom, viewport, s)
+    }
+    return routeOnlyFit(footprintsAt(lowest), viewport, scale, ::fits, maxZoom, lowest)
+}
+
+/**
+ * #276: 어느 줌에서도 발자국이 모두 들지 않을 때(낮은 지도 띠에서 출발·도착 표식을 위아래로 비켜 놓으면 표식만으로 띠보다 높다).
+ * 표식이 띠를 넘치는 것은 받아들이고 경로 상자(경로·끝점 좌표, 점 발자국)만 맞춤 틈 안쪽에 드는 가장 큰 줌에서 경로 상자를 보이는 영역 가운데에 둔다.
+ * 경로 상자마저 들지 않으면 갈 수 있는 가장 먼 줌([minZoom])에서 경로 상자 가운데를 보이는 영역 가운데에 둔다.
+ */
+private fun routeOnlyFit(footprints: List<Footprint>, viewport: Viewport, scale: MapScale, fits: (WorldBox) -> Boolean, maxZoom: Int, minZoom: Int): CameraPosition? {
+    if (footprints.isEmpty()) return null
+    // 점 발자국이 없는 맞춤(표식만)은 표식 좌표를 경로 상자로 본다.
+    val anchors = footprints.filter { it.box == ScreenBox.Point }.ifEmpty { footprints.map { Footprint(it.at) } }
+    for (zoom in maxZoom downTo minZoom) {
+        val s = scale.worldPx(zoom)
+        val box = worldBox(anchors, s)
+        if (fits(box) || zoom == minZoom) return centerBox(box, zoom, viewport, s)
     }
     return null
 }
@@ -232,11 +264,16 @@ internal data class CameraInput(
     val defaultZoom: Int = FIT_MAX_ZOOM,
     /** 줌마다 다른 발자국(표식 배치 결과, #170). 있으면 [footprints] 대신 쓴다. */
     val footprintsAt: ((Int) -> List<Footprint>)? = null,
+    /**
+     * 지도가 실제로 갈 수 있는 가장 작은 줌(#276). 카카오 지도는 SDK 값(`KakaoMap.getMinZoomLevel`·`getCameraMinLevel` 중 큰 값), 테스트 지도는 [FIT_MIN_ZOOM].
+     * 정책은 이보다 작은 줌을 요청하지 않는다: 카카오 지도는 더 작은 요청을 최소 줌에서 멈추는데, 가운데 보정은 요청한 줌 기준이라 경로가 보이는 영역 밖으로 밀렸다.
+     */
+    val minZoom: Int = FIT_MIN_ZOOM,
 )
 
 /** [at] 둘레 2×반경 범위를 보이는 영역에 넣는 가장 큰 줌에서 [at]을 보이는 영역 가운데에 둔다(#146 따라가기, #183 재생 중 맞춤). */
 private fun frameAround(at: LatLng, input: CameraInput): CameraPosition? {
-    val zoom = fitCamera(followBounds(at, input.followRadiusMeters).map { Footprint(it) }, input.viewport, input.scale, 0f)?.zoom ?: return null
+    val zoom = fitCamera(followBounds(at, input.followRadiusMeters).map { Footprint(it) }, input.viewport, input.scale, 0f, minZoom = input.minZoom)?.zoom ?: return null
     return centerCamera(at, zoom, input.viewport, input.scale)
 }
 
@@ -276,15 +313,17 @@ internal fun cameraPolicy(mode: CameraMode, request: CameraRequest, input: Camer
     val (action, next) = cameraAction(mode, request)
     val move = when (action) {
         CameraAction.NONE -> null
-        CameraAction.FIT -> input.fitAround?.let { at -> frameAround(at, input) } ?: input.footprintsAt?.let { fitCamera(it, input.viewport, input.scale, input.gap) } ?: fitCamera(input.footprints, input.viewport, input.scale, input.gap)
+        CameraAction.FIT -> input.fitAround?.let { at -> frameAround(at, input) }
+            ?: input.footprintsAt?.let { fitCamera(it, input.viewport, input.scale, input.gap, minZoom = input.minZoom) }
+            ?: fitCamera(input.footprints, input.viewport, input.scale, input.gap, minZoom = input.minZoom)
         CameraAction.FRAME_FOLLOW -> (if (request is CameraRequest.FollowStart) request.target else input.followTarget)?.let { at -> frameAround(at, input) }
         CameraAction.RECENTER_FOLLOW -> (request as CameraRequest.FollowTo).target.let { at ->
             input.current?.let { centerCamera(at, it.zoom, input.viewport, input.scale) }
-                ?: fitCamera(followBounds(at, input.followRadiusMeters).map { Footprint(it) }, input.viewport, input.scale, 0f)?.let { centerCamera(at, it.zoom, input.viewport, input.scale) }
+                ?: frameAround(at, input)
         }
         CameraAction.CENTER -> (request as CameraRequest.CenterOn).let { center ->
             if (!input.viewport.ready) null
-            else centerCamera(center.location, center.zoom ?: input.current?.zoom ?: input.defaultZoom, input.viewport, input.scale)
+            else centerCamera(center.location, (center.zoom ?: input.current?.zoom ?: input.defaultZoom).coerceAtLeast(input.minZoom), input.viewport, input.scale)
         }
     }
     // 이동해야 하는데 못 하면(발자국 없음·뷰 크기 모름) 모드를 바꾸지 않는다. 사용자 이동·따라가기 멈춤은 이동 없이 바뀐다.

@@ -54,8 +54,8 @@ class LowStripFitTest {
     private fun gap(v: Viewport) = fitGap(v, inset, edge, markerSizes.markerHeight)
 
     /** 정책이 처음 맞출 때 요청하는 카메라(렌더러와 같은 입력). */
-    private fun request(state: MapState, v: Viewport, scale: MapScale, @Suppress("UNUSED_PARAMETER") mapMinZoom: Int): CameraPosition {
-        val input = CameraInput(v, scale, state.footprints(markerSizes), state.fitTarget, gap(v), footprintsAt = state.layoutFootprints(markSizes, scale))
+    private fun request(state: MapState, v: Viewport, scale: MapScale, mapMinZoom: Int): CameraPosition {
+        val input = CameraInput(v, scale, state.footprints(markerSizes), state.fitTarget, gap(v), footprintsAt = state.layoutFootprints(markSizes, scale), minZoom = mapMinZoom)
         val decision = cameraPolicy(CameraMode.Unset, CameraRequest.Fit(FitReason.INITIAL), input)
         val move = decision.move
         assertNotNull("policy moves the camera", move)

@@ -29,13 +29,14 @@ import com.sunseat.app.ui.theme.SunSeatTheme
  * 창([WINDOW])은 두 방향을 모두 담을 만큼 크게 두고, 화면은 그 왼쪽 위에 [Step] 크기로 놓는다.
  * 카카오 지도는 재구성 때 새로 만들어지고 첫 배율이 틀릴 수 있다. 그 경로는 [OtherMapsRefitTest]가 정책 입력 순서로 재현한다.
  */
-internal class RefitTransitionHarness(private val compose: ComposeContentTestRule) {
+internal class RefitTransitionHarness(private val compose: ComposeContentTestRule, initial: Step = FONT_STEPS.first()) {
     /** 화면 크기(dp)와 글자 크기. 가로·세로는 [LocalConfiguration]에도 넣어 화면이 가로 배치를 고르게 한다. */
     data class Step(val width: Int, val height: Int, val fontScale: Float) {
         override fun toString() = "${width}x$height font $fontScale"
     }
 
-    private var step by mutableStateOf(FONT_STEPS.first())
+    /** 지금 단계. 처음은 [initial](기본: 세로 1.0)이다(#276 첫 진입 테스트는 낮은 띠 화면에서 시작한다). */
+    private var step by mutableStateOf(initial)
 
     /**
      * [recreate]가 참이면 단계마다 화면을 새로 만든다(실제 앱의 재구성: 지도·정책도 새로). 거짓이면 같은 화면·지도가 남는다.

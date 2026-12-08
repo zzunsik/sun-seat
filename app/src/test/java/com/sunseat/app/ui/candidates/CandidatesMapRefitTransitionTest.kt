@@ -85,6 +85,33 @@ class CandidatesMapRefitTransitionTest {
         }
     }
 
+    /**
+     * #276: 후보 목록 첫 진입(시트 기본 높이, 고른 후보 없음)의 낮은 지도 띠(390×780dp에서 91dp, 이슈의 87dp 띠와 비슷). 발자국이 모두 띠에 들면 그대로 보고,
+     * 들지 않으면(출발·도착 표식을 위아래로 비켜 놓은 발자국이 어느 줌에서도 띠보다 높음) 경로 상자(경로·끝점 좌표)가 띠 안 세로 가운데에 들고
+     * 경로 상자가 드는 가장 큰 줌이라 띠를 반 넘게 쓰는지 본다. 이 픽스처는 테스트 지도 배율에서 발자국이 모두 든다. 넘치는 경우는 [com.sunseat.app.ui.map.LowStripFitTest]가 본다.
+     */
+    @Test fun firstEntryOnALowStripKeepsTheRouteInside() {
+        val step = RefitTransitionHarness.Step(390, 780, 1f)
+        val harness = RefitTransitionHarness(compose, initial = step)
+        val state = CandidatesState.Options(CandidatesFixtures.options.toUi(java.time.LocalDateTime.of(2026, 11, 15, 9, 0)))
+        harness.setContent { CandidatesScreen(CandidatesFixtures.transitRequest, state, CandidatesActions()) }
+        settle()
+        val config = harness.map().config
+        val area = config[MapVisibleAreaKey]
+        val boxes = config[MapFootprintBoxesKey]
+        val density = compose.density.density
+        assertTrue("$step: a low strip that still fits (${area.bottom - area.top}px)", area.bottom - area.top in 2 * 40f * density..100f * density)
+        assertTrue("$step: footprints present", boxes.isNotEmpty())
+        if (boxes.all { area.contains(it) }) return
+        val gap = 8f * density
+        val points = boxes.filter { it.left == it.right && it.top == it.bottom }
+        val route = com.sunseat.app.ui.map.ScreenBox(points.minOf { it.left }, points.minOf { it.top }, points.maxOf { it.right }, points.maxOf { it.bottom })
+        assertTrue("$step: route box $route inside the strip $area", area.contains(route))
+        assertEquals("$step: route box centred vertically", (area.top + area.bottom) / 2, (route.top + route.bottom) / 2, 1f)
+        assertTrue("$step: route box uses over half the strip (largest zoom where it fits): $route in $area",
+            route.right - route.left > (area.right - area.left - 2 * gap) / 2 || route.bottom - route.top > (area.bottom - area.top - 2 * gap) / 2)
+    }
+
     private fun transition(steps: List<RefitTransitionHarness.Step>, minChecked: Int, recreate: Boolean) {
         val harness = RefitTransitionHarness(compose)
         val state = CandidatesState.Options(CandidatesFixtures.options.toUi(java.time.LocalDateTime.of(2026, 11, 15, 9, 0)))
