@@ -9,7 +9,7 @@ script=${SMOKE_SCRIPT:-$root/scripts/device-smoke.sh}   # 다른 판을 시험�
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# 가짜 adb. FAKE_INSTALL(ok|incompatible), FAKE_VERSION, FAKE_DEBUGGABLE(1이면 debug 빌드)로 응답을 바꾼다.
+# 가짜 adb. FAKE_INSTALL(ok|incompatible), FAKE_VERSION, FAKE_DEBUGGABLE(1이면 debug 빌드), FAKE_SCREEN(화면 덤프 XML 파일)으로 응답을 바꾼다.
 # 받은 명령은 $work/adb.log에 남긴다.
 cat > "$work/adb" <<'EOF'
 #!/usr/bin/env bash
@@ -31,6 +31,7 @@ case "$*" in
     flags="HAS_CODE ALLOW_BACKUP"; [ "${FAKE_DEBUGGABLE:-0}" = 1 ] && flags="DEBUGGABLE HAS_CODE ALLOW_BACKUP"
     printf '    versionCode=200 minSdk=26 targetSdk=37\n    versionName=%s\n    flags=[ %s ]\n' "${FAKE_VERSION:-0.2.0}" "$flags" ;;
   "shell dumpsys activity activities") echo "  topResumedActivity=ActivityRecord{1 u0 com.sunseat.app/.MainActivity t1}" ;;
+  "exec-out cat /sdcard/sunseat-smoke.xml") [ -n "${FAKE_SCREEN:-}" ] && cat "$FAKE_SCREEN" ;;
 esac
 exit 0
 EOF
@@ -91,5 +92,26 @@ else echo "FAIL 머리 줄: release 빌드 표시 없음"; sed 's/^/    /' "$wor
 run "debug 빌드 표시" 1 "" FAKE_DEBUGGABLE=1 FAKE_VERSION=0.2.0 -- --flows 8
 if grep -qF "앱: 0.2.0 (versionCode 200, debug 빌드)" "$work/stdout"; then echo "ok   머리 줄에 debug 빌드를 적는다"
 else echo "FAIL 머리 줄: debug 빌드 표시 없음"; sed 's/^/    /' "$work/stdout" | head -5; fails=$((fails + 1)); fi
+
+# #251: 준비 단계는 "출발" 칸에서 서울역을 고른 뒤 "도착" 칸을 눌러야 한다. macOS awk는 문자열 ==를 로캘 정렬 규칙으로
+# 비교해 en_US.UTF-8에서 "출발"과 "도착"을 같다고 본다. 사용자 로캘과 상관없이 두 라벨을 구분하는지 누른 좌표로 본다.
+cat > "$work/screen.xml" <<'XML'
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0"><node index="0" text="" resource-id="input_map" content-desc="" enabled="true" bounds="[0,0][1080,800]" /><node index="1" text="" resource-id="journey_header" content-desc="" enabled="true" bounds="[0,800][1080,1200]" /><node index="2" text="출발" resource-id="" content-desc="" enabled="true" bounds="[0,800][1080,1000]" /><node index="3" text="도착" resource-id="" content-desc="" enabled="true" bounds="[0,1000][1080,1200]" /><node index="4" text="서울역" resource-id="" content-desc="" enabled="true" bounds="[0,1300][1080,1400]" /><node index="5" text="강남역 2호선" resource-id="" content-desc="" enabled="true" bounds="[0,1500][1080,1600]" /><node index="6" text="" resource-id="candidate_0" content-desc="" enabled="true" bounds="[0,1700][1080,1900]" /></hierarchy>
+XML
+# 출발 칸(540 900) → 서울역(540 1350) → 도착 칸(540 1100) → 강남역(540 1550)
+want_taps="540 900,540 1350,540 1100,540 1550"
+for loc in en_US.UTF-8 ko_KR.UTF-8 C; do
+  # 흐름 1 판정은 가짜 화면에 시트 노드가 없어 실패(1)한다. 여기서는 준비 단계에서 누른 칸만 본다.
+  run "준비 단계($loc): 가짜 화면으로 흐름 1까지 간다" 1 "" FAKE_SCREEN="$work/screen.xml" LANG="$loc" LC_ALL="$loc" -- --flows 1
+  taps=$(grep -o 'input tap [0-9]* [0-9]*' "$work/adb.log" | cut -d' ' -f3,4 | paste -sd, -)
+  if [ "$taps" = "$want_taps" ]; then echo "ok   준비 단계($loc): 서울역을 고른 뒤 '출발'이 아닌 '도착' 칸을 누른다"
+  else echo "FAIL 준비 단계($loc): 누른 좌표 [$taps] (기대 [$want_taps])"; fails=$((fails + 1)); fi
+done
+# 위 검사는 macOS awk에서만 고치기 전 판을 잡는다. Linux(CI)의 awk는 로캘과 상관없이 바이트로 비교해 그대로 통과하므로,
+# 어느 OS에서든 LC_ALL=C 고정이 빠지면 실패하게 한다: 첫 awk 호출보다 앞에서 내보내야 한다.
+lc_line=$(grep -n '^export LC_ALL=C$' "$script" | head -1 | cut -d: -f1)
+awk_line=$(grep -n 'awk ' "$script" | grep -v '^[0-9]*:#' | head -1 | cut -d: -f1)
+if [ -n "$lc_line" ] && [ -n "$awk_line" ] && [ "$lc_line" -lt "$awk_line" ]; then echo "ok   첫 awk 호출 앞에서 LC_ALL=C를 내보낸다"
+else echo "FAIL LC_ALL=C 고정: 'export LC_ALL=C' 줄(${lc_line:-없음})이 첫 awk 호출(${awk_line:-없음})보다 앞에 없다"; fails=$((fails + 1)); fi
 
 if [ "$fails" = 0 ]; then echo "device-smoke 자체 테스트 통과"; else echo "device-smoke 자체 테스트 실패 $fails건"; exit 1; fi
