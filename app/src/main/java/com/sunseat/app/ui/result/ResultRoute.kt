@@ -3,6 +3,7 @@ package com.sunseat.app.ui.result
 import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,12 +55,16 @@ fun ResultRoute(
     calculationRevision: Long = 0,
     originIsCurrentLocation: Boolean = false,
     destinationIsCurrentLocation: Boolean = false,
+    resultSlot: ResultSlot = viewModel { ResultSlot() },
     viewModel: ResultViewModel = viewModel(
-        viewModelStoreOwner = viewModel { ResultSlot() }.owner(request.toString() + chosen.hashCode() + ":" + calculationRevision),
+        viewModelStoreOwner = resultSlot.owner(resultKey(request, chosen, calculationRevision)),
         factory = viewModelFactory { initializer { ResultViewModel(request, chosen, now = { graph.clock.instant() }, settings = graph.settings.settings, weather = graph.weather::weather) } },
     ),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // #273: 지금 키가 화면에 반영된 뒤 앞 키(바꾸기 전 출발 시각)의 결과 ViewModel을 정리한다.
+    val key = resultKey(request, chosen, calculationRevision)
+    SideEffect { resultSlot.keepOnly(key) }
     val context = LocalContext.current
     // #222: 지금 보는 여정(햇빛 목적은 결과에서 바꾼 값)을 저장한다. 기본 이름은 "출발 → 도착".
     val savedRoutes by graph.savedRoutes.routes.collectAsStateWithLifecycle()
@@ -103,27 +108,35 @@ fun ResultRoute(
     }
 }
 
+/** 결과 ViewModel의 키. 여정·경로·계산 revision이 같으면(회전·재구성) 같은 ViewModel을 쓴다. */
+private fun resultKey(request: TripRequest, chosen: ChosenRoute, calculationRevision: Long): String =
+    request.toString() + chosen.hashCode() + ":" + calculationRevision
+
 /**
- * 결과 화면 항목의 결과 ViewModel 자리(#273). 지금 키(여정·경로·계산 revision)의 [ResultViewModel] 하나만 담는다.
- * 출발 시각을 바꿔 키가 달라지면 앞 키의 ViewModel을 바로 정리해 그 계산·설정 구독·날씨 요청을 멈춘다.
+ * 결과 화면 항목의 결과 ViewModel 자리(#273). 키(여정·경로·계산 revision)마다 [ResultViewModel]을 담을 store를 둔다.
+ * 출발 시각을 바꿔 새 키가 화면에 반영되면 [keepOnly]로 앞 키의 ViewModel을 정리해 그 계산·설정 구독·날씨 요청을 멈춘다.
  * 이 자리는 내비게이션 항목의 ViewModelStore에 있어 화면 회전·재구성에는 그대로 남고, 결과 화면을 떠나면 함께 정리된다.
  */
-internal class ResultSlot : ViewModel() {
-    private val store = ViewModelStore()
-    private var key: String? = null
+class ResultSlot : ViewModel() {
+    private val stores = LinkedHashMap<String, ViewModelStore>()
 
-    /** [key]의 ViewModel을 담을 주인. 키가 바뀌면 앞 키의 ViewModel을 먼저 정리한다. */
+    /** [key]의 ViewModel을 담을 주인. 다른 키의 ViewModel은 [keepOnly]가 부를 때까지 그대로 둔다. */
     fun owner(key: String): ViewModelStoreOwner {
-        if (key != this.key) {
-            store.clear()
-            this.key = key
-        }
+        val store = stores.getOrPut(key) { ViewModelStore() }
         return object : ViewModelStoreOwner {
             override val viewModelStore: ViewModelStore = store
         }
     }
 
-    override fun onCleared() = store.clear()
+    /** [key]가 화면에 반영된 뒤 부른다. 다른 키의 ViewModel을 모두 정리한다. */
+    fun keepOnly(key: String) {
+        stores.keys.filter { it != key }.forEach { stores.remove(it)?.clear() }
+    }
+
+    override fun onCleared() {
+        stores.values.forEach { it.clear() }
+        stores.clear()
+    }
 }
 
 /**
