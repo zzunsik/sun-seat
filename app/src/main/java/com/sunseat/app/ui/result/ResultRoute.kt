@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -64,7 +65,7 @@ fun ResultRoute(
     val saveRoute = com.sunseat.app.ui.routes.rememberSaveRoute(graph.savedRoutes, savedRoutes, draft)
     val scope = rememberCoroutineScope()
     // 공유를 누르면 카드 그림을 뜨는 동안만 화면 밖 카드를 둔다(#223). 연달아 눌러도 한 번만 공유한다.
-    // #264: 누른 순간의 결과·날씨를 함께 잡아 카드와 글이 같은 값을 쓴다. 그 뒤 예보가 와도 이번 공유에는 넣지 않는다.
+    // #264: 누른 순간의 여정·결과·날씨를 함께 잡아 카드와 글이 같은 값을 쓴다. 그 뒤 예보가 와도 이번 공유에는 넣지 않는다.
     var sharing by remember { mutableStateOf<ShareSnapshot?>(null) }
     val chooserTitle = stringResource(R.string.result_share_chooser)
     Box(modifier) {
@@ -79,23 +80,22 @@ fun ResultRoute(
                 onSchedule = { value -> onSchedule(value, state.goal) },
                 onBack = onBack,
                 onRestart = onRestart,
-                onShare = { if (sharing == null) sharing = ShareSnapshot.of(state) },
+                onShare = { if (sharing == null) sharing = ShareSnapshot.of(request, state) },
                 setGoal = viewModel::setGoal,
                 onSaveRoute = saveRoute.onClick,
             ),
         )
-        sharing?.let { (result, weather) ->
-            val zone = ZoneId.systemDefault()
-            OffscreenCapture(onCaptured = { image ->
+        sharing?.let { snapshot ->
+            ShareHost(snapshot, ZoneId.systemDefault()) { text, image ->
                 scope.launch {
                     val uri = image?.let { withContext(Dispatchers.IO) { runCatching { saveShareImage(context, it.asAndroidBitmap()) }.getOrNull() } }
                     try {
-                        context.startActivity(shareIntent(shareText(context, request, result, zone, weather), uri, chooserTitle))
+                        context.startActivity(shareIntent(text, uri, chooserTitle))
                     } finally {
                         sharing = null
                     }
                 }
-            }) { ShareCard(request, result, zone, weather = weather) }
+            }
         }
     }
 }
@@ -104,10 +104,22 @@ fun ResultRoute(
  * 공유 한 번에 보낼 값(#264). 공유를 누른 순간의 [ResultUiState]에서 결과와 그 결과의 날씨 판정을 함께 잡는다.
  * 카드([ShareCard])와 글([shareText])이 이 값 하나를 읽어 둘의 안내가 어긋나지 않는다. 결과가 없으면 공유하지 않는다.
  */
-internal data class ShareSnapshot(val result: TripResult, val weather: TripWeather?) {
+internal data class ShareSnapshot(val request: TripRequest, val result: TripResult, val weather: TripWeather?) {
     companion object {
-        fun of(state: ResultUiState): ShareSnapshot? = state.result?.let { ShareSnapshot(it, state.weather) }
+        fun of(request: TripRequest, state: ResultUiState): ShareSnapshot? = state.result?.let { ShareSnapshot(request, it, state.weather) }
     }
+}
+
+/**
+ * 공유 한 번: [snapshot]의 카드를 화면 밖에서 떠서 같은 [snapshot]으로 만든 글과 함께 [onReady]에 넘긴다(#223, #264).
+ * 카드와 글은 이 스냅숏만 읽는다. 그림을 뜨지 못하면 그림 없이(null) 넘긴다.
+ */
+@Composable
+internal fun ShareHost(snapshot: ShareSnapshot, zone: ZoneId, onReady: (text: String, image: ImageBitmap?) -> Unit) {
+    val context = LocalContext.current
+    OffscreenCapture(onCaptured = { image ->
+        onReady(shareText(context, snapshot.request, snapshot.result, zone, snapshot.weather), image)
+    }) { ShareCard(snapshot.request, snapshot.result, zone, weather = snapshot.weather) }
 }
 
 /**

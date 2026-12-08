@@ -3,8 +3,15 @@ package com.sunseat.app.ui.result
 import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -214,9 +221,10 @@ class ShareWeatherTest {
         }
     }
 
-    /** 안내 없음: 받는 중(null)·EMPTY·NONE만·해 없음이면 글자 하나 다르지 않다. */
+    /** 안내 없음: 받는 중(null)·EMPTY·NONE만·해 없음이면 글자 하나 다르지 않다. #223 때의 글 전체를 고정해 둔다. */
     @Test fun noNoticeTextIsUnchanged() {
         val plain = shareText(context, ResultFixtures.transitRequest, transit, zone)
+        assertEquals(TRANSIT_TEXT, plain)
         listOf(null, TripWeather.EMPTY, transitWeather(WeatherNotice.NONE, WeatherNotice.NONE)).forEach { weather ->
             assertEquals(plain, shareText(context, ResultFixtures.transitRequest, transit, zone, weather))
         }
@@ -227,25 +235,56 @@ class ShareWeatherTest {
 
     // ---- 공유 시점 스냅숏 ----
 
-    /** 받는 중에 누르면 날씨 없이 잡히고, 카드와 글 모두 안내가 없다. 받은 뒤 누르면 둘 다 같은 안내를 담는다. */
-    @Test fun snapshotKeepsCardAndTextInStep() {
-        assertNull(ShareSnapshot.of(ResultUiState(SunGoal.AVOID, departure, result = null, weather = rain)))
-        val loading = ShareSnapshot.of(ResultUiState(SunGoal.AVOID, departure, transit, weather = null))!!
-        val received = ShareSnapshot.of(ResultUiState(SunGoal.AVOID, departure, transit, weather = rain))!!
-        assertNull(loading.weather)
-        assertEquals(rain, received.weather)
+    /** 결과가 없으면 공유하지 않고, 누른 순간의 여정·결과·날씨를 그대로 잡는다. */
+    @Test fun snapshotTakesStateAtPress() {
+        val request = ResultFixtures.transitRequest
+        assertNull(ShareSnapshot.of(request, ResultUiState(SunGoal.AVOID, departure, result = null, weather = rain)))
+        assertEquals(ShareSnapshot(request, transit, null), ShareSnapshot.of(request, ResultUiState(SunGoal.AVOID, departure, transit, weather = null)))
+        assertEquals(ShareSnapshot(request, transit, rain), ShareSnapshot.of(request, ResultUiState(SunGoal.AVOID, departure, transit, weather = rain)))
+    }
 
-        val state = render(ResultFixtures.transitRequest, transit, null)
-        fun cardHasNotice(snapshot: ShareSnapshot): Boolean {
-            state.value = snapshot.weather
-            compose.waitForIdle()
-            return compose.onAllNodesWithTag("result_weather_notice", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    /**
+     * 공유 배선(ResultRoute가 쓰는 [ShareHost]): 받는 중(null)에 누른 뒤 캡처 전에 예보가 도착해도 카드와 글 모두 안내가 없고,
+     * 받은 뒤 누르면 카드와 글 모두 안내가 있다. 카드는 낭독 트리에서 빠지므로 그림 높이(안내 줄만큼 길어짐)로 본다.
+     */
+    @Test fun shareHostBuildsCardAndTextFromTheSameSnapshot() {
+        val request = ResultFixtures.transitRequest
+        var live by mutableStateOf(ResultUiState(SunGoal.AVOID, departure, transit, weather = null))
+        var sharing by mutableStateOf<ShareSnapshot?>(null)
+        val done = mutableListOf<Pair<String, ImageBitmap?>>()
+        compose.setContent {
+            SunSeatTheme(darkTheme = false) {
+                Box(Modifier.fillMaxSize()) {
+                    sharing?.let { snapshot -> key(snapshot) { ShareHost(snapshot, zone) { text, image -> done += text to image; sharing = null } } }
+                }
+            }
         }
-        fun textHasNotice(snapshot: ShareSnapshot) =
-            shareText(context, ResultFixtures.transitRequest, snapshot.result, zone, snapshot.weather).contains(string(R.string.result_weather_source))
-        assertFalse(cardHasNotice(loading))
-        assertFalse(textHasNotice(loading))
-        assertTrue(cardHasNotice(received))
-        assertTrue(textHasNotice(received))
+        fun share(): Pair<String, ImageBitmap?> {
+            val before = done.size
+            sharing = ShareSnapshot.of(request, live)
+            compose.waitForIdle()
+            // 누른 뒤, 그림을 뜨기 전에 예보가 도착한다.
+            live = live.copy(weather = rain)
+            // Robolectric은 창을 스스로 그리지 않으므로 한 번 그려 기기의 화면 그리기를 대신한다.
+            compose.onRoot().captureToImage()
+            compose.waitUntil(5_000) { done.size > before }
+            return done.last()
+        }
+        val (loadingText, loadingImage) = share()
+        assertEquals(shareText(context, request, transit, zone), loadingText)
+        val (receivedText, receivedImage) = share()
+        assertEquals(shareText(context, request, transit, zone, rain), receivedText)
+        assertTrue(receivedText.contains(string(R.string.result_weather_source)))
+        assertEquals(loadingImage!!.width, receivedImage!!.width)
+        assertTrue("card grows by the notice line", receivedImage.height > loadingImage.height)
     }
 }
+
+/** #223(날씨 안내 전)의 transit 공유 글. */
+private val TRANSIT_TEXT = """
+    서울역 → 광화문 (11/16 09:00 출발)
+    햇빛 피하기: 진행 방향 왼쪽에 앉으세요
+    그늘 31분 · 햇빛 24분
+    - 시청: 진행 방향 왼쪽 자리 · 광화문: 진행 방향 왼쪽 창가
+    — 햇빛 좌석
+""".trimIndent()
