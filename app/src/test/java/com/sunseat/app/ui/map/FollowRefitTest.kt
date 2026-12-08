@@ -139,6 +139,8 @@ class FollowRefitTest {
             val policy = MapFitPolicy()
             val camera = policy.apply(state, input(state, v, MapScale(scale.worldPxAtZero * 2), 1f, null), null)
             policy.gesture()
+            // 렌더러는 제스처를 정책에 먼저 알리고, 화면이 따라가기를 끈 상태(followCursor 거짓)는 그 뒤에 온다. 그 사이의 갱신도 다시 맞추지 않는다.
+            assertNull(policy.update(state, input(state, v, scale, 1f, camera)))
             val stopped = state.copy(followCursor = false)
             assertNull(policy.update(stopped, input(stopped, v, scale, 1f, camera)))
             assertNull(policy.update(stopped, input(stopped, v, scale, 1.5f, camera)))
