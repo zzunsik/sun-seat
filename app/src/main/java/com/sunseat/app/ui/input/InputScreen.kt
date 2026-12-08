@@ -138,6 +138,8 @@ fun InputScreen(
                 cameraRevision = fitRevision,
                 fitEnabled = panelBottom > 0.dp,
                 onUnavailable = { mapUnavailable = true },
+                // #255: 맞춘 뒤 배율·뷰 크기·표식 크기가 바뀌면 다시 맞춘다(#247). 현재 위치로 옮긴 지도(가운데 둠)는 그대로 둔다.
+                refitOnMeasure = true,
             ), Modifier.fillMaxSize().testTag(INPUT_MAP_TAG).semantics {
                 this[com.sunseat.app.ui.map.MapTopPaddingKey] = mapTop.value
                 this[com.sunseat.app.ui.map.MapCameraRevisionKey] = fitRevision
