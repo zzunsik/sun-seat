@@ -25,6 +25,7 @@ import com.sunseat.app.domain.TravelMode
 import com.sunseat.app.domain.TripAdvice
 import com.sunseat.app.domain.TripRequest
 import com.sunseat.app.domain.TripResult
+import com.sunseat.app.domain.weather.TripWeather
 import com.sunseat.app.ui.components.Exposure
 import com.sunseat.app.ui.components.ExposurePill
 import com.sunseat.app.ui.components.SectionCard
@@ -55,10 +56,12 @@ private const val MAX_RIDES = 3
  * - 결과 화면 토큰을 그대로 쓴다(결론 카드 = [SectionCard], 숫자 타일 = [ExposureTiles]). 받는 쪽 테마와 무관하게 밝은 화면 하나로만 그린다.
  * - 지도·좌표·현재 위치는 넣지 않는다. 장소 이름은 공유 글과 같은 범위(출발·도착 이름)만 넣는다.
  * - 폭은 [Sizes.shareCard]로 고정하고 높이는 내용을 따른다. 긴 장소 이름·큰 글자는 말줄임 없이 줄바꿈해 카드가 길어진다.
+ * - [weather]: 공유를 누른 순간의 날씨 판정(#264, WTH-07·08). 결과 화면과 같은 요약 한 줄과 "출처: 기상청"을 결론 카드 맨 아래에 둔다.
+ *   null(받는 중)이거나 안내할 구간이 없으면 아무것도 더하지 않아 #223 카드와 같다. 공유 글([shareText])과 같은 값을 받는다.
  * docs/DESIGN.md 12.4 "공유 카드"
  */
 @Composable
-internal fun ShareCard(request: TripRequest, result: TripResult, zone: ZoneId, modifier: Modifier = Modifier) {
+internal fun ShareCard(request: TripRequest, result: TripResult, zone: ZoneId, modifier: Modifier = Modifier, weather: TripWeather? = null) {
     SunSeatTheme(darkTheme = false) {
         val scheme = SunSeatTheme.scheme
         val context = LocalContext.current
@@ -110,6 +113,8 @@ internal fun ShareCard(request: TripRequest, result: TripResult, zone: ZoneId, m
                     if (result.advice != TripAdvice.NoSun && !result.aheadSun.isZero) {
                         ExposurePill(Exposure.Sun, stringResource(R.string.result_ahead_sun, formatDuration(result.aheadSun)))
                     }
+                    // #264: 결과 화면 결론 카드와 같은 자리(숫자 타일·앞유리 알약 아래)에 같은 줄을 그대로 쓴다. 안내가 없으면 그리지 않는다.
+                    if (weather != null) WeatherSummaryLine(result, weather, balanced = true)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                     Icon(SunSeatIcons.Sun, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(Sizes.iconSmall))
