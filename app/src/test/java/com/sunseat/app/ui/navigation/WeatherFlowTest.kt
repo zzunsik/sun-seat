@@ -29,6 +29,7 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -50,7 +51,15 @@ class WeatherFlowTest {
 
     private var graph: FlowTestGraph? = null
 
-    @After fun close() { graph?.close() }
+    // 시각 휠은 기기 시간대로 고른다. 경로 좌표(한국)의 낮 시각이 되도록 CI(UTC)에서도 한국 시간대로 돌린다.
+    private val savedZone = java.util.TimeZone.getDefault()
+
+    @Before fun koreanTime() = java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Seoul"))
+
+    @After fun close() {
+        graph?.close()
+        java.util.TimeZone.setDefault(savedZone)
+    }
 
     private fun text(id: Int, vararg args: Any): String = compose.activity.getString(id, *args)
 
