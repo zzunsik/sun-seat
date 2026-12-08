@@ -318,7 +318,8 @@ private class MapSession(context: Context, private val ink: Int, private val sur
         if (geometryChanged || footprints.isEmpty()) footprints = state.footprints(markerSizes(state))
         if (scale == null && viewport.ready) scale = measureScale(target)
         scale?.let { scale ->
-            val input = CameraInput(viewport, scale, footprints, state.fitTarget, fitGap(viewport, metrics.inset, metrics.edge, metrics.marker + metrics.textPadding), currentCamera(target), footprintsAt = state.layoutFootprints(markSizes(), scale))
+            val input = CameraInput(viewport, scale, footprints, state.fitTarget, fitGap(viewport, metrics.inset, metrics.edge, metrics.marker + metrics.textPadding), currentCamera(target),
+                footprintsAt = state.layoutFootprints(markSizes(), scale), minZoom = minZoom(target))
             fitPolicy.update(state, input)?.let { move -> target.moveCamera(CameraUpdateFactory.newCenterPosition(move.center.sdk(), move.zoom)) }
         }
         reportStatus()
@@ -429,6 +430,12 @@ private class MapSession(context: Context, private val ink: Int, private val sur
         )
     }
 
+    /**
+     * #276: 지도가 실제로 갈 수 있는 가장 작은 줌. SDK의 지도 최소 줌과 카메라 최소 줌 중 큰 값이다(에뮬레이터 Android 16에서 6).
+     * 이보다 작은 줌 요청은 이 줌에서 멈춘다.
+     */
+    private fun minZoom(target: KakaoMap): Int = maxOf(target.minZoomLevel, target.cameraMinLevel, FIT_MIN_ZOOM)
+
     private fun currentCamera(target: KakaoMap): CameraPosition? =
         target.cameraPosition?.let { CameraPosition(LatLng(it.position.latitude, it.position.longitude), it.zoomLevel) }
 
@@ -488,7 +495,7 @@ private class MapSession(context: Context, private val ink: Int, private val sur
         val marks = footprints.filter { it.box != ScreenBox.Point }.mapNotNull(::screen).joinToString(";") { it.text() }
         val mode = fitPolicy.mode.let { if (it is CameraMode.Fitted) "Fitted(${it.target})" else it.toString() }
         val visible = ScreenBox(viewport.visibleLeft, viewport.visibleTop, viewport.visibleRight, viewport.visibleBottom).text()
-        android.util.Log.d(LOG_TAG, "mode=$mode zoom=${target.cameraPosition?.zoomLevel} view=${viewport.width.toInt()}x${viewport.height.toInt()} visible=$visible route=$route marks=$marks")
+        android.util.Log.d(LOG_TAG, "mode=$mode zoom=${target.cameraPosition?.zoomLevel} minZoom=${target.minZoomLevel}/${target.cameraMinLevel} view=${viewport.width.toInt()}x${viewport.height.toInt()} visible=$visible route=$route marks=$marks")
     }
 
     /** 현재 위치 원·차량 화살표와 짧은 해 방향 선. */

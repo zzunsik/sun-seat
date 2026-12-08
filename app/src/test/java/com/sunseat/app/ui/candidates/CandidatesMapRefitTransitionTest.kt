@@ -85,6 +85,40 @@ class CandidatesMapRefitTransitionTest {
         }
     }
 
+    /**
+     * #276: 후보 목록 첫 진입(시트 기본 높이, 고른 후보 없음)의 낮은 지도 띠(390×776dp에서 86dp, 이슈의 87dp 띠와 비슷).
+     * 남북으로 짧은 경로라 출발·도착 표식이 화면에서 겹쳐 위아래로 비켜 놓이고(#170), 그 발자국은 어느 줌에서도 띠보다 높다.
+     * 그래도 경로 상자(경로·끝점 좌표)가 띠 안 세로 가운데에 들고, 경로 상자가 드는 가장 큰 줌이라 띠를 반 넘게 쓴다
+     * (고치기 전에는 가장 작은 줌에서 발자국 묶음을 가운데에 둬 경로가 점이 됐다).
+     */
+    @Test fun firstEntryOnALowStripKeepsTheRouteInside() {
+        val north = com.sunseat.app.domain.NamedPlace("출발지", com.sunseat.app.domain.LatLng(37.5547, 126.9707))
+        val south = com.sunseat.app.domain.NamedPlace("도착지", com.sunseat.app.domain.LatLng(37.5277, 126.9725))
+        val request = CandidatesFixtures.transitRequest.copy(origin = north, destination = south)
+        val option = CandidatesFixtures.busOnly.copy(route = com.sunseat.app.domain.Route(listOf(
+            com.sunseat.app.domain.Leg(com.sunseat.app.domain.Mode.BUS, listOf(north.location, south.location), java.time.Duration.ofMinutes(20), "북쪽 정류장", "남쪽 정류장"))))
+        val step = RefitTransitionHarness.Step(390, 776, 1f)
+        val harness = RefitTransitionHarness(compose, initial = step)
+        val state = CandidatesState.Options(listOf(option).toUi(java.time.LocalDateTime.of(2026, 11, 15, 9, 0)))
+        harness.setContent { CandidatesScreen(request, state, CandidatesActions()) }
+        settle()
+        val config = harness.map().config
+        val area = config[MapVisibleAreaKey]
+        val boxes = config[MapFootprintBoxesKey]
+        val density = compose.density.density
+        assertTrue("$step: a low strip that still fits (${area.bottom - area.top}px)", area.bottom - area.top in 2 * 40f * density..100f * density)
+        assertTrue("$step: footprints present", boxes.isNotEmpty())
+        val gap = 8f * density
+        val points = boxes.filter { it.left == it.right && it.top == it.bottom }
+        val route = com.sunseat.app.ui.map.ScreenBox(points.minOf { it.left }, points.minOf { it.top }, points.maxOf { it.right }, points.maxOf { it.bottom })
+        assertTrue("$step: route box $route inside the strip $area", area.contains(route))
+        assertEquals("$step: route box centred vertically", (area.top + area.bottom) / 2, (route.top + route.bottom) / 2, 1f)
+        assertTrue("$step: route box uses over half the strip (largest zoom where it fits): $route in $area",
+            route.right - route.left > (area.right - area.left - 2 * gap) / 2 || route.bottom - route.top > (area.bottom - area.top - 2 * gap) / 2)
+        // 이 띠에서는 표식이 띠를 넘친다(경로 상자만 맞춘 단계를 본다는 확인).
+        assertFalse("$step: the markers overflow this strip (the case under test): $boxes in $area", boxes.all { area.contains(it) })
+    }
+
     private fun transition(steps: List<RefitTransitionHarness.Step>, minChecked: Int, recreate: Boolean) {
         val harness = RefitTransitionHarness(compose)
         val state = CandidatesState.Options(CandidatesFixtures.options.toUi(java.time.LocalDateTime.of(2026, 11, 15, 9, 0)))
