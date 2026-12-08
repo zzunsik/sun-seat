@@ -6,6 +6,8 @@ declare namespace Cloudflare {
   interface Env {
     KAKAO_REST_API_KEY?: string;
     KAKAO_RATE_LIMITER: RateLimit;
+    KMA_API_HUB_KEY?: string;
+    KMA_RATE_LIMITER: RateLimit;
   }
 }
 
