@@ -100,7 +100,7 @@ internal fun WeatherSummaryLine(result: TripResult, weather: TripWeather, modifi
     }
 }
 
-/** 구간별 추천의 구간 안내 한 줄. 출처는 구간별 추천 묶음 끝에 한 번 둔다([WeatherSource]). */
+/** 구간별 추천의 구간 안내 한 줄(구간 설명 글과 같은 약한 색). 출처는 구간별 추천 묶음 끝에 구분선 아래 한 번 둔다([WeatherSource]). */
 @Composable
 internal fun LegWeatherLine(notice: WeatherNotice, legIndex: Int) {
     val res = notice.lineRes() ?: return
@@ -111,7 +111,7 @@ internal fun LegWeatherLine(notice: WeatherNotice, legIndex: Int) {
         verticalAlignment = Alignment.Top,
     ) {
         Icon(painterResource(notice.iconRes()), contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(Sizes.iconSmall))
-        Text(stringResource(res), style = MaterialTheme.typography.bodySmall.bodyByWords(), color = scheme.onSurface, modifier = Modifier.weight(1f))
+        Text(stringResource(res), style = MaterialTheme.typography.bodySmall.bodyByWords(), color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
     }
 }
 

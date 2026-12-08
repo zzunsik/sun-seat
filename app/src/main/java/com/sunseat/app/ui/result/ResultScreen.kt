@@ -466,7 +466,11 @@ private fun ResultContent(
                     if (i > 0) HorizontalDivider(color = scheme.outlineVariant)
                     LegRow(leg, request.mode, result.departure, zone, actions.onSettings, legWeather?.notice(leg.index) ?: WeatherNotice.NONE)
                 }
-                if (legWeather != null) WeatherSource(Modifier.testTag("result_legs_weather_source"))
+                // 출처는 마지막 구간이 아니라 묶음 전체의 각주로 읽히게 구분선 아래에 둔다(디자인 리뷰).
+                if (legWeather != null) {
+                    HorizontalDivider(color = scheme.outlineVariant)
+                    WeatherSource(Modifier.testTag("result_legs_weather_source"))
+                }
             }
         }
     }
@@ -603,6 +607,7 @@ private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: Z
                     color = scheme.onSurfaceVariant,
                 )
                 if (!leg.aheadSun.isZero) ExposurePill(Exposure.Sun, stringResource(R.string.result_ahead_sun, formatDuration(leg.aheadSun)))
+                LegWeatherLine(weather, leg.index)
             }
             is LegAdvice.Sit -> {
                 val subway = leg.leg.mode == Mode.SUBWAY
@@ -616,6 +621,8 @@ private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: Z
                 val got = leg.followedSun ?: leg.sun(a.side)
                 if (got.isZero) ExposurePill(Exposure.Shade, stringResource(R.string.result_leg_shade))
                 else ExposurePill(Exposure.Sun, stringResource(R.string.result_leg_sun, formatDuration(got)))
+                // #263: 구간 결론(노출 알약) 바로 아래. 버스·지하철 모두 "구간 결론 → 날씨 → 세부" 순서다.
+                LegWeatherLine(weather, leg.index)
                 if (subway) {
                     QuietButton(onClick = onSettings) { Text(stringResource(R.string.settings_bench_change)) }
                     listOf(Side.LEFT, Side.RIGHT).forEach { side ->
@@ -644,8 +651,6 @@ private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: Z
                 }
             }
         }
-        // 자리 추천 구간(Sit·NoDifference)만 판정이 있다. 도보·지하·해 없음 구간은 늘 NONE이다.
-        LegWeatherLine(weather, leg.index)
     }
 }
 

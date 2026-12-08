@@ -290,7 +290,7 @@
     <string name="result_weather_rain">비나 눈 예보예요. 햇빛이 거의 없을 수 있어요.</string>
     <string name="result_weather_summary_cloudy_some">일부 구간에 흐림 예보가 있어요. 그 구간은 햇빛이 약할 수 있어요.</string>
     <string name="result_weather_summary_rain_some">일부 구간에 비나 눈 예보가 있어요. 그 구간은 햇빛이 거의 없을 수 있어요.</string>
-    <string name="result_weather_summary_mixed">구간에 따라 비나 눈, 흐림 예보가 있어요. 햇빛이 약할 수 있어요.</string>
+    <string name="result_weather_summary_mixed">구간에 따라 비나 눈, 흐림 예보가 있어요. 햇빛이 약하거나 거의 없을 수 있어요.</string>
     <string name="result_weather_source">출처: 기상청</string>
     <string name="simulation_follow">따라가기</string>
     <string name="simulation_point">%1$s · %2$s → %3$s</string>
