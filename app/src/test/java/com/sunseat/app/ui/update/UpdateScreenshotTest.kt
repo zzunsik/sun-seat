@@ -128,7 +128,7 @@ class UpdateScreenshotTest {
         compose.enableAccessibilityChecks()
         // 대화상자 창은 창 설정의 글자 배율을 따르므로 기기 글자 배율도 함께 바꾼다.
         org.robolectric.RuntimeEnvironment.setFontScale(fontScale)
-        render(dark, fontScale) { UpdateDialog("0.2.0", onOpen = {}, onDismiss = {}, onSkip = {}) }
+        render(dark, fontScale) { UpdateDialog("0.2.0", onDownload = {}, onOpen = {}, onDismiss = {}, onSkip = {}) }
         compose.onNodeWithText("내려받기 페이지 열기").assertIsDisplayed()
         compose.onNodeWithText("건너뛰면 다음 버전이 나올 때까지 알리지 않아요.").assertIsDisplayed()
         compose.onNodeWithText("이 버전 건너뛰기").assertIsDisplayed()
@@ -140,6 +140,30 @@ class UpdateScreenshotTest {
     @Test fun dialogDark() = dialog(true, name = "update_dialog_dark")
     @Config(qualifiers = "w320dp-h844dp-xxhdpi")
     @Test fun dialogSmallLargeLight() = dialog(false, 1.5f, "update_dialog_small_large_light")
+    @Config(qualifiers = "w320dp-h844dp-xxhdpi")
+    @Test fun dialogSmallLargeDark() = dialog(true, 1.5f, "update_dialog_small_large_dark")
+
+    /** 설정에서 직접 확인했을 때의 대화상자(#260): 건너뛰기 없이 받기·페이지 열기·닫기 셋. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun settingsDialog(dark: Boolean, fontScale: Float = 1f, name: String) {
+        compose.enableAccessibilityChecks()
+        org.robolectric.RuntimeEnvironment.setFontScale(fontScale)
+        render(dark, fontScale) { UpdateDialog("0.2.0", onDownload = {}, onOpen = {}, onDismiss = {}) }
+        compose.onNodeWithText("설치 파일 바로 받기").assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithText("내려받기 페이지 열기").assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithText("닫기").assertIsDisplayed()
+        compose.onNodeWithText("이 버전 건너뛰기").assertDoesNotExist()
+        compose.onNodeWithText("건너뛰면 다음 버전이 나올 때까지 알리지 않아요.").assertDoesNotExist()
+        compose.onRoot().tryPerformAccessibilityChecks()
+        captureScreenRoboImage("src/test/screenshots/$name.png")
+    }
+
+    @Test fun settingsDialogLight() = settingsDialog(false, name = "update_dialog_settings_light")
+    @Test fun settingsDialogDark() = settingsDialog(true, name = "update_dialog_settings_dark")
+    @Config(qualifiers = "w320dp-h844dp-xxhdpi")
+    @Test fun settingsDialogSmallLargeLight() = settingsDialog(false, 1.5f, "update_dialog_settings_small_large_light")
+    @Config(qualifiers = "w320dp-h844dp-xxhdpi")
+    @Test fun settingsDialogSmallLargeDark() = settingsDialog(true, 1.5f, "update_dialog_settings_small_large_dark")
 
     private fun settingsRows(dark: Boolean, check: UpdateCheckUi, fontScale: Float = 1f, name: String) {
         compose.enableAccessibilityChecks()

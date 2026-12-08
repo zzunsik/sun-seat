@@ -42,6 +42,7 @@ fun InputRoute(
     val appSettings by graph.settings.settings.collectAsStateWithLifecycle()
     val updateVersion = com.sunseat.app.domain.update.availableUpdate(graph.installedVersionName, appSettings.latestReleaseVersion, appSettings.skippedReleaseVersion)?.name
     val openRelease = com.sunseat.app.ui.update.rememberReleasePageOpener()
+    val downloadRelease = com.sunseat.app.ui.update.rememberApkDownloadOpener()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     // originLocationRevision: 현재 위치를 다시 받아 좌표가 그대로여도(저장한 경로 #222) 자동 조회를 다시 판단한다. 같은 요청은 automaticRequest가 거른다.
@@ -59,6 +60,7 @@ fun InputRoute(
         updateVersion = updateVersion,
         actions = InputActions(
             openRelease = openRelease,
+            downloadRelease = downloadRelease,
             skipRelease = { version ->
                 scope.launch {
                     // 저장하지 못하면 안내가 남는다. 다음에 다시 고를 수 있다.
