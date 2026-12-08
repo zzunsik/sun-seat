@@ -40,6 +40,11 @@ data class MapState(
     val unavailableMessage: Int? = null,
     /** 카메라 모드·맞춤 횟수가 바뀌면 알린다(#141: 사용자가 옮긴 뒤 "지도 맞춤"). */
     val onCameraStatus: ((CameraStatus) -> Unit)? = null,
+    /**
+     * #247: 맞춘 뒤 뷰 크기·배율·표식 크기(글자 크기)가 바뀌면 다시 맞춘다([refitCamera]). 결과 화면 지도만 켠다.
+     * 후보 목록·입력·지도 선택·햇빛 따라가기 지도는 실기기 확인 전이라 끈 채로 둔다(#255).
+     */
+    val refitOnMeasure: Boolean = false,
 )
 
 /** A new sequence requests one camera move, even when the coordinate is unchanged. */
@@ -126,6 +131,11 @@ internal fun MapState.coveredByVehicle(at: LatLng, markerPx: Float, distancePx: 
  * 두 렌더러가 같은 클래스를 쓴다. [camera]·[shouldFit]·[labelMargins]는 #146 이전부터 쓰던 판정 이름을 그대로 둔 얇은 어댑터다.
  */
 internal class MapFitPolicy {
+    private companion object {
+        /** #247: 맞춤 요청 하나 뒤에 근거가 바뀌어 다시 맞추는 최대 횟수. */
+        const val MAX_REFITS = 3
+    }
+
     /** 맞춤 판단에 마지막으로 쓴 상태. 맞출 수 없는 동안(fitEnabled 거짓·좌표 없음)에는 바꾸지 않아 그동안의 요청이 남는다. */
     private var previous: MapState? = null
     private var lastPadding: MapPadding? = null
@@ -133,6 +143,9 @@ internal class MapFitPolicy {
     private var lastFollow: LatLng? = null
     private var lastCenter: MapFocus? = null
     private var lastFocus: MapFocus? = null
+    /** #247: 마지막 정책 맞춤의 근거와, 그 뒤 근거가 바뀌어 다시 맞춘 횟수. */
+    private var fitBasis: FitBasis? = null
+    private var refits = 0
 
     var mode: CameraMode = CameraMode.Unset
         private set
@@ -194,9 +207,16 @@ internal class MapFitPolicy {
             mode = decision.mode
             decision.move?.let { move ->
                 current = move; moved = move
-                if (action == CameraAction.FIT) { if (request != CameraRequest.Fit(FitReason.INITIAL)) fits++; labelMargins = true }
+                if (action == CameraAction.FIT) { if (request != CameraRequest.Fit(FitReason.INITIAL)) fits++; labelMargins = true; fitBasis = input.fitBasis; refits = 0 }
                 if (action == CameraAction.FRAME_FOLLOW) labelMargins = false
             }
+        }
+        // #247: 요청이 없어도 맞춘 근거(뷰 크기·배율·발자국)가 바뀌었으면 다시 맞춘다. 맞춤 횟수(fits)에는 넣지 않는다(화면이 요청한 맞춤이 아니다).
+        // 잴 때마다 값이 흔들려 끝없이 옮기지 않게 맞춤 요청 하나에 [MAX_REFITS]번까지만 한다.
+        if (moved == null && state.refitOnMeasure && state.fitEnabled && refits < MAX_REFITS) {
+            val refit = refitCamera(mode, fitBasis, input.copy(current = current, followTarget = state.followTarget, fitAround = state.fitAround))
+            if (mode is CameraMode.Fitted) fitBasis = input.fitBasis
+            if (refit != null) { refits++; moved = refit }
         }
         return moved
     }
