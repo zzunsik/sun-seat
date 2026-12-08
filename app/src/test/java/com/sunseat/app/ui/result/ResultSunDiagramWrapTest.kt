@@ -5,10 +5,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import com.github.takahirom.roborazzi.captureRoboImage
 import com.sunseat.app.domain.SunGoal
 import com.sunseat.app.ui.components.LocalDiagramTextLayout
 import com.sunseat.app.ui.map.LocalMapRenderer
@@ -38,7 +44,7 @@ class ResultSunDiagramWrapTest {
     /** 도식 글자의 마지막 줄바꿈 결과(글자별). */
     private val diagramLayouts = linkedMapOf<String, TextLayoutResult>()
 
-    private fun render(azimuth: Double, fontScale: Float, car: Boolean = false, goal: SunGoal = SunGoal.AVOID) {
+    private fun render(azimuth: Double, fontScale: Float, car: Boolean = false, goal: SunGoal = SunGoal.AVOID, dark: Boolean = false) {
         val route = if (car) ResultFixtures.carRoute else ResultFixtures.transitRoute
         val request = if (car) ResultFixtures.carRequest else ResultFixtures.transitRequest
         val result = ResultFixtures.advisor(azimuth, 30.0).advise(route, ResultFixtures.departure, goal)
@@ -49,7 +55,7 @@ class ResultSunDiagramWrapTest {
                 LocalMapRenderer provides MapRenderer.PREVIEW,
                 LocalDiagramTextLayout provides { diagramLayouts[it.layoutInput.text.text] = it },
             ) {
-                SunSeatTheme {
+                SunSeatTheme(darkTheme = dark) {
                     ResultScreen(request, ResultUiState(goal, ResultFixtures.departure, result), ResultActions(),
                         animateIn = false, zone = ResultFixtures.zone)
                 }
@@ -96,6 +102,15 @@ class ResultSunDiagramWrapTest {
         }
     }
 
+    /** 해 방향 카드는 기존 기준 이미지 밖(아래쪽)이라 카드 제목을 위 캡슐 아래로 끌어올려 따로 찍는다(#252). */
+    private fun captureSunCard(title: String, name: String) {
+        val top = compose.onNodeWithText(title, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+        val capsule = compose.onNodeWithTag("result_journey_bar").fetchSemanticsNode().boundsInRoot
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, top - capsule.bottom - capsule.height / 2) }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
+    }
+
     // 해가 동쪽(오른쪽): 좌우 좌석 모두 "햇빛" 알약, 왼쪽 추천.
     @Test fun transitRightSunLarge() {
         render(90.0, 1.5f)
@@ -116,6 +131,35 @@ class ResultSunDiagramWrapTest {
         render(90.0, 1.5f, goal = SunGoal.SEEK)
         assertDiagramLabelsOneLine()
         assertTrue(assertCardBodiesBreakBetweenWords().isNotEmpty())
+    }
+
+    // #252: 해가 앞쪽(경로가 북쪽, 해 방위 0°)이면 옆 라벨이 "비슷해요"다. 320dp·1.5배에서 옆 칸(약 68dp)보다 넓어 "비슷해 / 요"로 꺾였다.
+    @Test fun transitAheadSunLarge() {
+        render(0.0, 1.5f)
+        val labels = assertDiagramLabelsOneLine()
+        assertTrue(labels.toString(), "비슷해요" in labels)
+        captureSunCard("해가 주로 앞쪽에 있어요", "result_sun_ahead_small_large_light")
+    }
+
+    @Test fun transitAheadSunLargeDark() {
+        render(0.0, 1.5f, dark = true)
+        assertTrue(assertDiagramLabelsOneLine().toString(), "비슷해요" in diagramLayouts)
+        captureSunCard("해가 주로 앞쪽에 있어요", "result_sun_ahead_small_large_dark")
+    }
+
+    // #252: 320dp·2배에서는 해가 옆에 있어도 좌석 이름 "오른쪽"(titleMedium)이 옆 칸보다 넓어 두 줄로 꺾였다.
+    @Test fun transitRightSunHuge() {
+        render(90.0, 2f)
+        val labels = assertDiagramLabelsOneLine()
+        assertTrue(labels.toString(), "오른쪽" in labels)
+        assertTrue(labels.toString(), "추천" in labels)
+        captureSunCard("해는 주로 진행 방향 오른쪽에 있어요", "result_sun_side_small_huge_light")
+    }
+
+    @Test fun transitAheadSunHuge() {
+        render(0.0, 2f)
+        val labels = assertDiagramLabelsOneLine()
+        assertTrue(labels.toString(), "비슷해요" in labels)
     }
 
     @Test fun carLarge() {
