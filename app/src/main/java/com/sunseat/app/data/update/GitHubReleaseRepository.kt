@@ -46,8 +46,23 @@ class GitHubReleaseRepository(
         const val TAG_URL_PREFIX = "https://github.com/zzunsik/sun-seat/releases/tag/"
         private val TAG = Regex("^[A-Za-z0-9._-]{1,64}$")
 
+        /** 릴리스 첨부 파일 주소의 앞부분. 뒤에 `<태그>/<파일 이름>`을 붙인다(UPD-07). */
+        const val DOWNLOAD_URL_PREFIX = "https://github.com/zzunsik/sun-seat/releases/download/"
+
         /** 그 버전의 릴리스 페이지(브라우저로 연다). 예: `0.2.0` → `…/releases/tag/v0.2.0`. */
         fun releasePageUrl(versionName: String): String = "${TAG_URL_PREFIX}v$versionName"
+
+        /**
+         * 릴리스에 첨부되는 APK 파일 이름. 릴리스 워크플로(`.github/workflows/release.yml`)의 `APK_NAME`
+         * (`sun-seat-${{ github.ref_name }}.apk`)과 같아야 한다. 어긋나면 `ApkNameWorkflowParityTest`가 실패한다.
+         */
+        fun apkFileName(versionName: String): String = "sun-seat-v$versionName.apk"
+
+        /**
+         * 그 버전의 APK 주소(브라우저로 열면 바로 내려받는다, UPD-07 #260).
+         * 예: `0.2.0` → `…/releases/download/v0.2.0/sun-seat-v0.2.0.apk`. 앱은 내려받거나 설치하지 않는다(UPD-08).
+         */
+        fun apkUrl(versionName: String): String = "${DOWNLOAD_URL_PREFIX}v$versionName/${apkFileName(versionName)}"
 
         /** 넘겨 준 주소가 이 저장소의 릴리스 태그 주소면 태그다. 아니면 null이다. */
         fun tagFromLocation(location: String?): String? {

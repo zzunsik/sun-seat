@@ -88,4 +88,13 @@ class GitHubReleaseRepositoryTest {
         assertEquals("https://github.com/zzunsik/sun-seat/releases/tag/v0.2.0", GitHubReleaseRepository.releasePageUrl("0.2.0"))
         assertEquals("https://github.com/zzunsik/sun-seat/releases/latest", GitHubReleaseRepository.LATEST_URL)
     }
+
+    /** UPD-07(#260): 그 버전 태그의 릴리스 첨부 APK 주소. 브라우저로 열면 바로 내려받는다. */
+    @Test
+    fun apkUrlIsTheAttachedApkOfThatVersion() {
+        assertEquals("sun-seat-v0.2.0.apk", GitHubReleaseRepository.apkFileName("0.2.0"))
+        assertEquals("https://github.com/zzunsik/sun-seat/releases/download/v0.2.0/sun-seat-v0.2.0.apk", GitHubReleaseRepository.apkUrl("0.2.0"))
+        assertEquals("https://github.com/zzunsik/sun-seat/releases/download/v0.10.3/sun-seat-v0.10.3.apk", GitHubReleaseRepository.apkUrl("0.10.3"))
+        assertEquals("https://github.com/zzunsik/sun-seat/releases/download/v1.0.0/sun-seat-v1.0.0.apk", GitHubReleaseRepository.apkUrl("1.0.0"))
+    }
 }
