@@ -33,6 +33,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.testTag
@@ -260,15 +273,75 @@ fun travelModeLabel(mode: TravelMode): String = stringResource(when (mode) {
 })
 
 /**
- * 축약 여정 바의 글(DESIGN 5.1): 1줄 "출발 → 도착"(`titleMedium`, 2줄까지 줄바꿈 후 말줄임) + 2줄 조건(`bodySmall`).
+ * 축약 여정 바의 글(DESIGN 5.1): 1줄 "출발 → 도착"(`titleMedium`, 이름 2줄) + 2줄 조건(`bodySmall`).
  * 후보 완전 확장·미리보기의 상단 바와 결과의 상단 캡슐이 같이 쓴다.
  * 줄은 어절(띄어쓰기) 사이에서만 바꾼다(DESIGN 4.4, #242). 말줄임과 함께 쓰므로 균형 줄바꿈이 아니라 앞줄부터 채운다([ellipsizedByWords]).
+ *
+ * #283: 출발지가 "→"와 함께 한 줄에 들어가면 "출발 → 도착"을 이어 2줄까지 줄바꿈하고 말줄임한다. 들어가지 않으면
+ * 첫 줄에 출발지, 둘째 줄에 "→ 도착지"를 두고 각각 한 줄로 말줄임한다(출발지가 길어도 도착지가 보인다). 판단은 실제 폭으로 잰다.
+ * 낭독 글은 어느 쪽이든 "출발 → 도착" 한 문장이다. [onNamesTruncated]는 이 배치에서 이름이 잘렸는지를 측정 중에 알린다.
  */
 @Composable
-fun JourneySummary(origin: String, destination: String, subtitle: String, modifier: Modifier = Modifier) {
+fun JourneySummary(
+    origin: String,
+    destination: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    onNamesTruncated: ((Boolean) -> Unit)? = null,
+) {
     val scheme = SunSeatTheme.scheme
-    Column(modifier, verticalArrangement = Arrangement.Center) {
-        Text("$origin → $destination", style = MaterialTheme.typography.titleMedium.ellipsizedByWords(), color = scheme.onSurface, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+    val style = MaterialTheme.typography.titleMedium.ellipsizedByWords()
+    val measurer = rememberTextMeasurer()
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
+        val width = constraints.maxWidth
+        val title = remember(origin, destination, style, width, measurer) { measureJourneyTitle(measurer, style, origin, destination, width) }
+        onNamesTruncated?.invoke(title.truncated)
+        val full = "$origin → $destination"
+        Column(verticalArrangement = Arrangement.Center) {
+            if (!title.split) {
+                Text(full, style = style, color = scheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { this[JourneyTitleKey] = title })
+            } else {
+                // 잰 배치를 그대로 그린다(판단과 그림이 어긋나지 않는다). 낭독은 이어 쓴 한 문장이다.
+                val color = scheme.onSurface
+                val (first, second) = title.lines
+                androidx.compose.ui.layout.Layout(
+                    modifier = Modifier
+                        .clearAndSetSemantics { text = AnnotatedString(full); this[JourneyTitleKey] = title }
+                        .drawBehind {
+                            drawText(first, color = color)
+                            drawText(second, color = color, topLeft = Offset(0f, title.secondTop))
+                        },
+                ) { _, _ -> layout(maxOf(first.size.width, second.size.width), title.height) {} }
+            }
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        }
     }
+}
+
+/**
+ * 축약 여정 "출발 → 도착" 줄의 배치(#283). [split]이면 [lines]가 출발지 줄과 "→ 도착지" 줄이고, 아니면 이어 쓴 한 글이다.
+ * [truncated]는 출발·도착 이름 가운데 하나라도 말줄임으로 잘렸는지다.
+ */
+class JourneyTitleLayout(val split: Boolean, val lines: List<TextLayoutResult>, val truncated: Boolean, val secondTop: Float = 0f, val height: Int = 0)
+
+/** 테스트가 축약 여정 줄의 실제 배치를 읽는 의미 속성(낭독에는 쓰이지 않는다). */
+val JourneyTitleKey = SemanticsPropertyKey<JourneyTitleLayout>("JourneyTitle")
+
+/** [JourneySummary]의 나눔 판단과 배치. [width]는 글이 차지할 수 있는 폭(px)이다. DESIGN 5.1 (#283) */
+internal fun measureJourneyTitle(measurer: TextMeasurer, style: TextStyle, origin: String, destination: String, width: Int): JourneyTitleLayout {
+    val bounded = Constraints(maxWidth = width.coerceAtLeast(0))
+    fun oneLine(text: String) = measurer.measure(text, style, TextOverflow.Ellipsis, maxLines = 1, constraints = bounded)
+    val originLine = measurer.measure("$origin →", style, softWrap = false, maxLines = 1).size.width
+    if (originLine <= width) {
+        val joined = measurer.measure("$origin → $destination", style, TextOverflow.Ellipsis, maxLines = 2, constraints = bounded)
+        return JourneyTitleLayout(split = false, lines = listOf(joined), truncated = joined.hasVisualOverflow)
+    }
+    val first = oneLine(origin)
+    val second = oneLine("→ $destination")
+    // 두 줄의 자리와 전체 높이는 같은 글을 2줄 한 단락으로 잰 값을 쓴다(한 줄씩 잰 높이를 더하면 줄 간격 다듬기 때문에
+    // 이어 쓴 2줄보다 낮아져 바 높이가 달라진다).
+    val twoLines = measurer.measure("$origin\n→ $destination", style, TextOverflow.Clip, softWrap = false, maxLines = 2, constraints = bounded)
+    return JourneyTitleLayout(split = true, lines = listOf(first, second), truncated = first.hasVisualOverflow || second.hasVisualOverflow,
+        secondTop = twoLines.getLineTop(1) - first.getLineTop(0), height = twoLines.size.height)
 }
