@@ -10,11 +10,12 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -78,7 +79,6 @@ import com.sunseat.app.ui.components.ExposurePill
 import com.sunseat.app.ui.components.FloatingCapsule
 import com.sunseat.app.ui.components.overlay
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.layout.onSizeChanged
 import com.sunseat.app.ui.components.PrimaryButton
 import com.sunseat.app.ui.components.QuietButton
 import com.sunseat.app.ui.components.SeatSunDiagram
@@ -152,27 +152,19 @@ fun ResultScreen(
     val result = state.result
     if (showSchedule) com.sunseat.app.ui.input.TimeSheet(request.departure, request.mode, { showSchedule = false }, actions.onSchedule, now = now)
     Surface(modifier.fillMaxSize(), color = scheme.background, contentColor = scheme.onSurface) {
-        // #172: 떠 있는 위·아래 캡슐(오버레이)의 측정 위치로 본문 여백을 정한다. 고정 여백은 측정 전 첫 프레임 어림으로만 쓴다(큰 글자에서 캡슐이 커져도 처음 화면의 글이 깔리지 않음).
-        var boxHeight by remember { mutableStateOf(0.dp) }
-        var topCapsuleBottom by remember { mutableStateOf(0.dp) }
-        var bottomCapsuleTop by remember { mutableStateOf(0.dp) }
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        val topPadding = if (topCapsuleBottom > 0.dp) topCapsuleBottom + Spacing.l else insets.calculateTopPadding() + Sizes.topCapsuleClearance
-        val bottomPadding = if (bottomCapsuleTop > 0.dp && boxHeight > 0.dp) boxHeight - bottomCapsuleTop + Spacing.l else insets.calculateBottomPadding() + Sizes.bottomCapsuleClearance
-        Box(Modifier.fillMaxSize().onSizeChanged { boxHeight = with(density) { it.height.toDp() } }) {
-            if (result == null) {
-                Loading(insets.calculateTopPadding(), animateIn)
-            } else {
-                ResultContent(request, result, actions, animateIn, zone, topPadding, bottomPadding, routeSaved, state.weather)
-            }
-
+        // #172: 떠 있는 위·아래 캡슐(오버레이)의 측정 높이로 본문 여백을 정한다(큰 글자에서 캡슐이 커져도 글이 깔리지 않음).
+        // #283: 캡슐을 본문보다 먼저 재서(SubcomposeLayout) 여백과 이름 잘림을 같은 측정에서 안다. 본문 이름 줄이 첫 그림 뒤에
+        // 나타나 결론 카드를 밀지 않고, 첫 프레임에 어림 여백으로 그렸다가 옮기지도 않는다. namesTruncated는 위 캡슐 측정 중에
+        // JourneySummary가 적고 같은 측정의 본문 구성이 읽는다(상태로 두면 한 프레임 늦는다).
+        val namesTruncated = remember { BooleanArray(1) }
+        val topCapsule: @Composable () -> Unit = {
             FloatingCapsule(
                 Modifier
-                    .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    // 위 캡슐 슬롯은 위·옆 인셋만 받는다(아래 인셋까지 받으면 슬롯 높이로 구한 본문 위 여백이 내비게이션 바만큼 커진다).
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     .padding(horizontal = Spacing.m, vertical = Spacing.s)
                     .fillMaxWidth()
-                    .overlay("result_journey_capsule") { _, bottom -> topCapsuleBottom = bottom },
+                    .overlay("result_journey_capsule"),
             ) {
                 Row(Modifier.padding(Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = actions.onBack) {
@@ -189,19 +181,21 @@ fun ResultScreen(
                             state.departure.atZone(zone).format(TimeFormat),
                         ),
                         Modifier.weight(1f).testTag("result_journey_bar"),
+                        onNamesTruncated = { namesTruncated[0] = it },
                     )
                     IconButton(onClick = { showSchedule = true }) { Icon(painterResource(R.drawable.ic_ms_schedule), stringResource(R.string.input_time_title)) }
                 }
             }
-
+        }
+        val bottomCapsule: @Composable () -> Unit = {
             if (result != null) {
                 FloatingCapsule(
                     Modifier
-                        .align(Alignment.BottomCenter)
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        // 아래 캡슐 슬롯은 아래·옆 인셋만 받는다(위 인셋까지 받으면 본문 아래 여백이 상태 표시줄만큼 커진다).
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                         .padding(horizontal = Spacing.m, vertical = Spacing.m)
                         .fillMaxWidth()
-                        .overlay("result_actions_capsule") { top, _ -> bottomCapsuleTop = top },
+                        .overlay("result_actions_capsule"),
                 ) {
                     // #231: 버튼 글자는 한 줄로 두고, 두 버튼이 반씩 나란히 들어가지 않으면 위아래로 쌓는다(DESIGN 4.4).
                     ActionPair(
@@ -223,8 +217,39 @@ fun ResultScreen(
                 }
             }
         }
+        androidx.compose.ui.layout.SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val top = subcompose(ResultScreenSlot.Top, topCapsule).map { it.measure(loose) }
+            val bottom = subcompose(ResultScreenSlot.Bottom, bottomCapsule).map { it.measure(loose) }
+            val showNames = namesTruncated[0]
+            // 슬롯 높이에는 캡슐 바깥 여백(위 Spacing.s·아래 Spacing.m, 시스템 바 쪽 여백 포함)이 들어 있다. 본문 쪽 바깥 여백은 빼고
+            // 캡슐 끝에서 Spacing.l을 둔다(#172의 측정 위치 기준과 같은 값).
+            val topPadding = (top.maxOf { it.height } - Spacing.s.roundToPx()).toDp() + Spacing.l
+            val bottomPadding = if (bottom.isEmpty()) insets.calculateBottomPadding() + Sizes.bottomCapsuleClearance
+                else (bottom.maxOf { it.height } - Spacing.m.roundToPx()).toDp() + Spacing.l
+            val body = subcompose(ResultScreenSlot.Body) {
+                if (result == null) {
+                    Loading(insets.calculateTopPadding(), animateIn)
+                } else {
+                    ResultContent(request, result, actions, animateIn, zone, topPadding, bottomPadding, routeSaved, state.weather, showNames)
+                }
+            }.map { it.measure(constraints) }
+            val width = constraints.maxWidth
+            val height = constraints.maxHeight
+            layout(width, height) {
+                // 그리는 순서: 본문 → 위 캡슐 → 아래 캡슐(캡슐이 본문 위에 뜬다).
+                body.forEach { it.place(0, 0) }
+                top.forEach { it.place((width - it.width) / 2, 0) }
+                bottom.forEach { it.place((width - it.width) / 2, height - it.height) }
+            }
+        }
     }
 }
+
+private enum class ResultScreenSlot { Top, Body, Bottom }
+
+/** 테스트가 결과 본문의 위·아래 여백(캡슐 측정값에서 구한 값)을 읽는 의미 속성(낭독에는 쓰이지 않는다, #283). */
+val ResultBodyPaddingKey = androidx.compose.ui.semantics.SemanticsPropertyKey<Pair<Dp, Dp>>("ResultBodyPadding")
 
 /**
  * 두 행동을 같은 폭으로 나란히 둔다. 어느 한쪽이 반 폭에 한 줄로 들어가지 않으면 위아래에 쌓는다.
@@ -297,6 +322,8 @@ private fun ResultContent(
     bottomPadding: Dp,
     routeSaved: Boolean? = null,
     weather: TripWeather? = null,
+    /** #283: 위 캡슐에서 출발·도착 이름이 잘렸으면 본문 맨 위에 전체 이름 줄을 둔다. */
+    showJourneyNames: Boolean = false,
 ) {
     val scheme = SunSeatTheme.scheme
     val reduce = SunSeatTheme.reduceMotion || !animateIn
@@ -327,11 +354,13 @@ private fun ResultContent(
     Column(
         Modifier
             .fillMaxSize()
+            .semantics { this[ResultBodyPaddingKey] = topPadding to bottomPadding }
             .verticalScroll(rememberScrollState())
             .padding(horizontal = Spacing.screen)
             .padding(top = topPadding, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
+        if (showJourneyNames) JourneyNames(request.origin.name, request.destination.name)
         Stagger(shown, index++) {
             SectionCard {
                 val hasAdvice = result.advice is TripAdvice.Sit || result.advice == TripAdvice.Mixed

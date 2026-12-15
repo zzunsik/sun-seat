@@ -1,7 +1,10 @@
 package com.sunseat.app.ui.input
 
 import android.app.Application
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.runtime.CompositionLocalProvider
@@ -12,6 +15,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -25,6 +34,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.sunseat.app.ui.assertNoTextUnderOverlays
 import com.sunseat.app.domain.TripRequest
 import com.sunseat.app.ui.candidates.CandidatesActions
 import com.sunseat.app.ui.candidates.CandidatesFixtures
@@ -33,6 +43,7 @@ import com.sunseat.app.ui.candidates.CandidatesState
 import com.sunseat.app.ui.candidates.toUi
 import com.sunseat.app.ui.map.LocalMapRenderer
 import com.sunseat.app.ui.map.MapRenderer
+import com.sunseat.app.ui.result.RESULT_JOURNEY_NAMES_TAG
 import com.sunseat.app.ui.result.ResultActions
 import com.sunseat.app.ui.result.ResultFixtures
 import com.sunseat.app.ui.result.ResultScreen
@@ -79,11 +90,14 @@ class JourneySummaryWrapTest {
         }
     }
 
-    private fun result(fontScale: Float = 1.5f, dark: Boolean = false, from: String = fromName, to: String = toName) {
+    /** 결과 화면. [bars]면 시스템 바 자리(위·아래 24dp)를 비운다(OverlayInvariantTest와 같은 방식). */
+    private fun result(fontScale: Float = 1.5f, dark: Boolean = false, from: String = fromName, to: String = toName, bars: Boolean = false) {
         val request = ResultFixtures.transitRequest.named(from, to)
         val advice = ResultFixtures.advisor(90.0, 30.0).advise(ResultFixtures.transitRoute, ResultFixtures.departure, request.goal)
         content(fontScale, dark) {
-            ResultScreen(request, ResultUiState(request.goal, ResultFixtures.departure, advice), ResultActions(), animateIn = false, zone = ResultFixtures.zone)
+            if (bars) Box(Modifier.windowInsetsPadding(WindowInsets(top = 24.dp, bottom = 24.dp))) {
+                ResultScreen(request, ResultUiState(request.goal, ResultFixtures.departure, advice), ResultActions(), animateIn = false, zone = ResultFixtures.zone)
+            } else ResultScreen(request, ResultUiState(request.goal, ResultFixtures.departure, advice), ResultActions(), animateIn = false, zone = ResultFixtures.zone)
         }
         compose.waitForIdle()
     }
@@ -121,22 +135,59 @@ class JourneySummaryWrapTest {
      * 다시 부르면 같은 화면에서 이름과 폭만 바꾼다. 글자 배율은 첫 호출 값으로 고정된다.
      */
     private fun summary(from: String, to: String, width: Dp, fontScale: Float = 1f): TextLayoutResult {
-        val first = summaryWidth == 0.dp
-        summaryNames = from to to
-        summaryWidth = width
-        if (first) content(fontScale) { JourneySummary(summaryNames.first, summaryNames.second, "대중교통 · 지금 출발", Modifier.width(summaryWidth)) }
-        compose.waitForIdle()
+        showSummary(from, to, width, fontScale)
         val layout = titleLayout(from, to)
         assertEquals("requested width is applied", with(compose.density) { width.roundToPx() }, layout.size.width)
         return layout
     }
 
-    /** "출발 → 도착" 줄의 배치. 전체 이름으로 찾으므로 낭독 글(semantics)에 이름이 잘리거나 보이지 않는 글자가 섞이지 않았음도 함께 본다. */
+    /** [summary]처럼 축약 여정 글만 [width] 폭에 두되, 이어 쓴 배치를 기대하지 않는다(나눔 확인용). 판단에 쓴 폭이 [width]인지 본다. */
+    private fun showSummary(from: String, to: String, width: Dp, fontScale: Float = 1f): JourneyTitleLayout {
+        val first = summaryWidth == 0.dp
+        summaryNames = from to to
+        summaryWidth = width
+        if (first) content(fontScale) { JourneySummary(summaryNames.first, summaryNames.second, "대중교통 · 지금 출발", Modifier.width(summaryWidth)) }
+        compose.waitForIdle()
+        val title = title(from, to)
+        for (line in title.lines) assertEquals("requested width is applied", with(compose.density) { width.roundToPx() }, line.layoutInput.constraints.maxWidth)
+        return title
+    }
+
+    /**
+     * "출발 → 도착" 줄의 실제 배치(#283: 이어 쓴 한 글 또는 나눈 두 줄). 전체 이름으로 찾으므로 낭독 글(semantics)이
+     * 나눔과 관계없이 "출발 → 도착" 한 문장이고, 이름이 잘리거나 보이지 않는 글자가 섞이지 않았음도 함께 본다.
+     */
+    private fun title(from: String = fromName, to: String = toName): JourneyTitleLayout =
+        compose.onNodeWithText("$from → $to", useUnmergedTree = true).fetchSemanticsNode().config[JourneyTitleKey]
+
+    /** 이어 쓴 "출발 → 도착" 줄의 배치. 나눈 배치면 실패한다. 그린 글의 배치(GetTextLayoutResult)와 판단에 쓴 배치가 같은지도 본다. */
     private fun titleLayout(from: String = fromName, to: String = toName): TextLayoutResult {
+        val title = title(from, to)
+        assertFalse("joined title expected", title.split)
         val node = compose.onNodeWithText("$from → $to", useUnmergedTree = true).fetchSemanticsNode()
         val layouts = mutableListOf<TextLayoutResult>()
         node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+        assertEquals("drawn lines match the measured lines", title.lines.single().lines(), layouts.single().lines())
         return layouts.single()
+    }
+
+    /** 나눈 배치(#283): 출발지 줄과 "→ 도착지" 줄. 각각 한 줄이다. */
+    private fun splitLines(from: String = fromName, to: String = toName): Pair<TextLayoutResult, TextLayoutResult> {
+        val title = title(from, to)
+        assertTrue("split title expected", title.split)
+        val (first, second) = title.lines
+        assertEquals(1, first.lineCount)
+        assertEquals(1, second.lineCount)
+        assertTrue("origin line", from.startsWith(first.visible().removeSuffix("…").trimEnd()))
+        assertTrue("destination line starts with the arrow: ${second.visible()}", second.visible().startsWith("→ "))
+        return first to second
+    }
+
+    /** 말줄임을 반영한 보이는 글(말줄임한 자리는 "…"). */
+    private fun TextLayoutResult.visible(): String {
+        val last = lineCount - 1
+        val end = getLineEnd(last, visibleEnd = true)
+        return shown().substring(0, end) + if (isLineEllipsized(last)) "…" else ""
     }
 
     private fun TextLayoutResult.shown() = layoutInput.text.text
@@ -167,54 +218,91 @@ class JourneySummaryWrapTest {
         assertEquals("first line holds every word that fits: ${layout.lines()}", fit, firstLine)
     }
 
-    // 재현(#242): 결과 상단 캡슐, 320dp·1.5배.
+    private fun assertNamesLine(shown: Boolean, from: String = fromName, to: String = toName) {
+        if (!shown) {
+            compose.onNodeWithTag(RESULT_JOURNEY_NAMES_TAG).assertDoesNotExist()
+            return
+        }
+        compose.onNodeWithTag(RESULT_JOURNEY_NAMES_TAG).assertExists()
+        // 말줄임 없이 전체 이름이 보인다.
+        for (name in listOf(from, to)) {
+            val node = compose.onNode(hasText(name) and hasAnyAncestor(hasTestTag(RESULT_JOURNEY_NAMES_TAG)), useUnmergedTree = true).fetchSemanticsNode()
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+            // 말줄임 여부는 줄 말줄임과 보이는 끝으로 본다(짧은 글은 hasVisualOverflow가 단락 폭 기준이라 참으로 나온다).
+            assertEquals("$name is shown in full without ellipsis", name, layouts.single().visible())
+            assertTrue("$name is hidden from TalkBack (the capsule reads it)", node.config.contains(SemanticsProperties.HideFromAccessibility))
+        }
+    }
+
+    // #242 재현 → #283: 결과 상단 캡슐, 320dp·1.5배, 긴 출발 → 긴 도착. 출발지가 "→"와 한 줄에 들지 않아 두 줄로 나눈다.
     @Test fun resultCapsuleSmallLargeBreaksBetweenWords() {
         result()
-        val layout = titleLayout()
-        assertBreaksBetweenWords(layout)
-        assertEquals("first line keeps the whole first word", "국립중앙박물관", layout.lines().first().trim())
-        assertTrue("the rest is ellipsized on the second line", layout.ellipsized())
+        val (first, second) = splitLines()
+        assertEquals("국립중앙박물관 어…", first.visible())
+        assertEquals("→ 서울특별시청 …", second.visible())
+        assertTrue(title().truncated)
+        assertNamesLine(shown = true)
+        // 본문 이름 줄은 위 캡슐 아래에서 시작한다(측정한 캡슐 높이로 여백을 둔다).
+        compose.assertNoTextUnderOverlays(floatingOverScroll = setOf("result_actions_capsule"))
         compose.onRoot().captureRoboImage("src/test/screenshots/result_journey_long_small_large_light.png")
     }
 
     @Test fun resultCapsuleSmallLargeDark() {
         result(dark = true)
-        assertBreaksBetweenWords(titleLayout())
+        splitLines()
+        assertNamesLine(shown = true)
         compose.onRoot().captureRoboImage("src/test/screenshots/result_journey_long_small_large_dark.png")
     }
 
     // 같은 부품을 쓰는 후보 완전 확장의 축약 여정 바와 미리보기 상단 바.
     @Test fun candidatesExpandedBarSmallLargeBreaksBetweenWords() {
         candidates(preview = false)
-        assertBreaksBetweenWords(titleLayout())
+        val (first, second) = splitLines()
+        assertTrue(first.visible().startsWith("국립중앙박물관"))
+        assertTrue(second.visible().startsWith("→ 서울특별시청"))
     }
 
     @Test fun previewBarSmallLargeBreaksBetweenWords() {
         candidates(preview = true)
-        assertBreaksBetweenWords(titleLayout())
+        val (first, second) = splitLines()
+        assertTrue(first.visible().startsWith("국립중앙박물관"))
+        assertTrue(second.visible().startsWith("→ 서울특별시청"))
+    }
+
+    // 짧은 출발 → 긴 도착(#283): 출발지가 "→"와 한 줄에 들어가므로 지금처럼 이어 2줄까지 줄바꿈하고, 도착지가 잘리므로 본문 줄을 보인다.
+    @Test fun resultCapsuleShortOriginLongDestinationJoins() {
+        result(from = "서울역")
+        val layout = titleLayout("서울역", toName)
+        assertBreaksBetweenWords(layout)
+        assertTrue(layout.ellipsized())
+        assertTrue(title("서울역", toName).truncated)
+        assertNamesLine(shown = true, from = "서울역")
+        compose.onRoot().captureRoboImage("src/test/screenshots/result_journey_short_long_small_large_light.png")
     }
 
     @Test fun resultCapsuleSmallBreaksBetweenWords() {
-        result(fontScale = 1f)
-        val layout = titleLayout()
+        result(fontScale = 1f, from = "서울역")
+        val layout = titleLayout("서울역", toName)
         assertBreaksBetweenWords(layout)
         assertFirstLineFull(layout)
     }
 
-    // 2배에서는 이슈의 첫 어절("국립중앙박물관")이 첫 줄을 꼭 채워 고치기 전에도 띄어쓰기에서 끊긴다. 첫 어절이 짧은 이름으로 본다.
+    // 2배에서도 출발지가 "→"와 한 줄에 들어가면 이어 쓰고 어절 사이에서 줄을 바꾼다.
     @Test fun resultCapsuleSmallHugeBreaksBetweenWords() {
-        result(fontScale = 2f, from = "서울 어린이대공원 정문", to = "강남역 신분당선")
-        val layout = titleLayout("서울 어린이대공원 정문", "강남역 신분당선")
+        result(fontScale = 2f, from = "서울", to = "어린이대공원 정문 강남역 신분당선")
+        val layout = titleLayout("서울", "어린이대공원 정문 강남역 신분당선")
         assertBreaksBetweenWords(layout)
         assertFirstLineFull(layout)
     }
 
-    // 2줄 말줄임(DESIGN 5.1)은 그대로다: 2줄에 다 못 담으면 둘째 줄 끝에서 말줄임하고, 둘째 줄은 폭을 채운다.
+    // 2줄 말줄임(DESIGN 5.1)은 이어 쓸 때 그대로다: 2줄에 다 못 담으면 둘째 줄 끝에서 말줄임하고, 둘째 줄은 폭을 채운다.
     @Test fun longNamesStillEllipsizeOnSecondLine() {
-        val from = "가상구 예시동 견본 문화체육센터 정문 앞 버스 정류장"
-        val to = "견본시 예시로 아주 긴 이름의 공공도서관 별관"
+        val from = "가상구 예시동"
+        val to = "견본 문화체육센터 정문 앞 버스 정류장 견본시 예시로 아주 긴 이름의 공공도서관 별관"
         for (width in listOf(200.dp, 240.dp, 280.dp, 320.dp)) {
-            val layout = summary(from, to, width)
+            summary(from, to, width)
+            val layout = titleLayout(from, to)
             assertBreaksBetweenWords(layout)
             assertFalse("$width: first line is not ellipsized", layout.isLineEllipsized(0))
             assertTrue("$width: second line is ellipsized", layout.ellipsized())
@@ -241,28 +329,157 @@ class JourneySummaryWrapTest {
         assertFalse(layout.ellipsized())
     }
 
-    // 한 어절이 줄보다 길면 어절 안에서라도 끊어 다음 줄로 잇는다(첫 줄에서 잘리지 않는다).
+    // 이어 쓸 때 줄보다 긴 어절(#242): 짧은 출발 뒤 띄어쓰기 없는 긴 도착지는 다음 줄로 이어 그 줄을 채운 뒤 말줄임한다
+    // (어절이 통째로 사라지거나 첫 줄이 말줄임되지 않는다).
     @Test fun wordLongerThanLineContinuesOnNextLine() {
-        val from = "견본광역시예시구문화체육센터정문앞버스정류장"
-        val layout = summary(from, "강남역", 160.dp, fontScale = 1.5f)
-        assertEquals(2, layout.lineCount)
-        assertFalse(layout.isLineEllipsized(0))
-        assertTrue("first line is filled: ${layout.lines()}", layout.lines().first().length >= 4)
+        val to = "견본광역시예시구문화체육센터정문앞버스정류장견본광역시"
+        for (width in listOf(160.dp, 240.dp)) {
+            val layout = summary("강남", to, width, fontScale = 1.5f)
+            assertEquals("$width: ${layout.lines()}", 2, layout.lineCount)
+            assertFalse("$width: first line is not ellipsized", layout.isLineEllipsized(0))
+            assertTrue("$width: the long word is ellipsized on the second line", layout.ellipsized())
+            val second = layout.visible().substringAfter("→ ").removeSuffix("…")
+            assertTrue("$width: second line holds the start of the long word: $second", second.length >= 4 && to.startsWith(second))
+            val em = with(layout.layoutInput.density) { layout.layoutInput.style.fontSize.toPx() }
+            assertTrue("$width: second line fills the width ${layout.getLineRight(1)} of ${layout.size.width}", layout.getLineRight(1) >= layout.size.width - 2 * em)
+        }
     }
 
-    // 짧은 어절 뒤에 줄보다 긴 어절이 오면 띄어쓰기에서 줄을 바꾸고, 긴 어절은 둘째 줄에서 말줄임한다.
+    // 짧은 어절 뒤에 줄보다 긴 어절이 와도(이어 쓸 때) 띄어쓰기에서 줄을 바꾸고, 긴 어절은 둘째 줄에서 말줄임한다.
     @Test fun shortWordThenWordLongerThanLine() {
-        val layout = summary("서울 견본광역시예시구문화체육센터정문앞버스정류장", "강남역", 160.dp, fontScale = 1.5f)
+        val layout = summary("서울", "가상 견본광역시예시구문화체육센터정문앞버스정류장", 160.dp, fontScale = 1.5f)
         assertBreaksBetweenWords(layout)
-        assertEquals("서울", layout.lines().first().trim())
+        assertFalse(layout.isLineEllipsized(0))
         assertTrue(layout.ellipsized())
     }
 
-    // 영문·숫자 이름도 띄어쓰기에서만 줄을 바꾼다(글 언어를 ko-KR로 줘도 같다).
+    // 띄어쓰기 없는 긴 출발지(#283): 나눠서 출발지 줄에서 말줄임하고 둘째 줄에 도착지가 보인다.
+    @Test fun noSpaceLongOriginEllipsizesOnOriginLine() {
+        val from = "견본광역시예시구문화체육센터정문앞버스정류장"
+        showSummary(from, "강남역", 160.dp, fontScale = 1.5f)
+        val (first, second) = splitLines(from, "강남역")
+        assertTrue("origin line is ellipsized: ${first.visible()}", first.isLineEllipsized(0))
+        assertTrue("first line is filled: ${first.visible()}", first.visible().length >= 4)
+        assertEquals("→ 강남역", second.visible())
+    }
+
+    // 짧은 어절 뒤에 줄보다 긴 어절이 오는 출발지도 나눠서 출발지 줄에서 말줄임하고 도착지를 둘째 줄에 둔다.
+    @Test fun shortWordThenLongWordOriginEllipsizesOnOriginLine() {
+        val from = "서울 견본광역시예시구문화체육센터정문앞버스정류장"
+        showSummary(from, "강남역", 160.dp, fontScale = 1.5f)
+        val (first, second) = splitLines(from, "강남역")
+        assertTrue(first.visible().startsWith("서울 "))
+        assertTrue(first.isLineEllipsized(0))
+        assertEquals("→ 강남역", second.visible())
+    }
+
+    // 영문·숫자 이름도 이어 쓸 때 띄어쓰기에서만 줄을 바꾼다(글 언어를 ko-KR로 줘도 같다).
     @Test fun latinNamesBreakBetweenWords() {
-        val layout = summary("Seoul Station Bus Transfer Center 2", "Gangnam Station Exit 11", 200.dp)
+        val layout = summary("Seoul Station", "Gangnam Station Exit 11 Bus Transfer Center 2", 200.dp)
         assertBreaksBetweenWords(layout)
         assertTrue(layout.ellipsized())
         assertFirstLineFull(layout)
+    }
+
+    // 영문 긴 출발지는 나눈다.
+    @Test fun latinLongOriginSplits() {
+        showSummary("Seoul Station Bus Transfer Center 2", "Gangnam Station Exit 11", 200.dp)
+        val (first, second) = splitLines("Seoul Station Bus Transfer Center 2", "Gangnam Station Exit 11")
+        assertTrue(first.isLineEllipsized(0))
+        assertTrue(second.visible().startsWith("→ Gangnam"))
+    }
+
+    // 나눔 경계(#283): "출발 →"가 폭에 들어가면 이어 쓰고, 넘으면 나눈다(경계 양쪽 1dp).
+    @Test fun splitBoundaryIsTheOriginWithArrowWidth() {
+        val from = "국립중앙박물관 어린이박물관"
+        val layout = summary(from, toName, 320.dp)
+        val input = layout.layoutInput
+        val need = Paragraph("$from →", input.style, Constraints(), input.density, input.fontFamilyResolver).maxIntrinsicWidth
+        val needDp = with(compose.density) { kotlin.math.ceil(need).toInt().toDp() }
+        val heights = mutableListOf<Float>()
+        val baselines = mutableListOf<Pair<Float, Float>>()
+        for ((width, split) in listOf(needDp + 1.dp to false, needDp - 1.dp to true)) {
+            summaryNames = from to toName
+            summaryWidth = width
+            compose.waitForIdle()
+            val title = title(from, toName)
+            assertEquals("$width (needs $needDp)", split, title.split)
+            val top = compose.onNodeWithText("$from → $toName", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.let { heights += it.height; it.top }
+            // 그린 두 이름 줄의 기준선(화면 좌표). 이어 쓰면 그린 글 배치, 나누면 그린 자리(첫 줄 0, 둘째 줄 secondTop).
+            baselines += if (!split) titleLayout(from, toName).let { top + it.getLineBaseline(0) to top + it.getLineBaseline(1) }
+                else title.lines.let { (a, b) -> top + a.getLineBaseline(0) to top + title.secondTop + b.getLineBaseline(0) }
+        }
+        // 나눠도 이름 2줄 높이와 두 줄의 기준선은 이어 쓴 2줄과 같다(바 높이·줄 간격이 바뀌지 않는다).
+        assertEquals("split title keeps the joined two-line height", heights[0], heights[1], 0.5f)
+        assertEquals("first line baseline", baselines[0].first, baselines[1].first, 0.5f)
+        assertEquals("second line baseline", baselines[0].second, baselines[1].second, 0.5f)
+    }
+
+    // 이어 쓸 때와 나눌 때 모두 낭독 글은 "출발 → 도착" 한 문장이다(화살표 줄이 따로 읽히지 않는다).
+    @Test fun spokenTitleIsOneSentenceEitherWay() {
+        result()
+        val node = compose.onNodeWithTag("result_journey_bar").fetchSemanticsNode()
+        val texts = node.children.flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }.map { it.text }
+        assertTrue("one sentence: $texts", "$fromName → $toName" in texts)
+        assertFalse("no separate arrow line: $texts", texts.any { it.startsWith("→") })
+    }
+
+    // 넓은 화면·보통 글자에서는 캡슐에 전부 보이고 본문 줄이 없다.
+    @Config(qualifiers = "w390dp-h800dp-xxhdpi")
+    @Test fun wideNormalShowsAllNamesWithoutBodyLine() {
+        result(fontScale = 1f)
+        val title = title()
+        assertFalse(title.truncated)
+        assertNamesLine(shown = false)
+    }
+
+    // 짧은 이름은 본문 줄이 없다.
+    @Test fun shortNamesHaveNoBodyLine() {
+        result(fontScale = 1f, from = "서울역", to = "강남역")
+        assertFalse(title("서울역", "강남역").truncated)
+        assertNamesLine(shown = false)
+    }
+
+    // 본문 줄은 첫 프레임부터 있다: 나중에 나타나 결론 카드를 밀지 않는다.
+    @Test fun bodyLineIsThereFromTheFirstFrame() {
+        compose.mainClock.autoAdvance = false
+        val request = ResultFixtures.transitRequest.named()
+        val advice = ResultFixtures.advisor(90.0, 30.0).advise(ResultFixtures.transitRoute, ResultFixtures.departure, request.goal)
+        content(1.5f) {
+            ResultScreen(request, ResultUiState(request.goal, ResultFixtures.departure, advice), ResultActions(), animateIn = false, zone = ResultFixtures.zone)
+        }
+        compose.mainClock.advanceTimeByFrame()
+        val names = compose.onNodeWithTag(RESULT_JOURNEY_NAMES_TAG).fetchSemanticsNode().boundsInRoot
+        val heading = compose.onAllNodes(isHeading(), useUnmergedTree = true).onFirst().fetchSemanticsNode().boundsInRoot
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(names, compose.onNodeWithTag(RESULT_JOURNEY_NAMES_TAG).fetchSemanticsNode().boundsInRoot)
+        assertEquals(heading, compose.onAllNodes(isHeading(), useUnmergedTree = true).onFirst().fetchSemanticsNode().boundsInRoot)
+        assertTrue("names line sits above the conclusion", names.bottom <= heading.top)
+    }
+
+    // 가로 화면(시스템 바 인셋 포함): 이슈의 이름은 넓은 캡슐에 전부 보이므로 본문 줄이 없다.
+    @Config(qualifiers = "w832dp-h384dp-xxhdpi")
+    @Test fun landscapeLongNamesFitWithoutBodyLine() {
+        result(bars = true)
+        assertFalse(title().split)
+        assertFalse(title().truncated)
+        assertNamesLine(shown = false)
+        compose.assertNoTextUnderOverlays(floatingOverScroll = setOf("result_actions_capsule"))
+    }
+
+    // 가로 화면에서도 잘리면 나누고 본문 줄을 보인다. 띄어쓰기 없는 긴 출발지와 영문 도착지(본문 줄은 말줄임 없이 줄바꿈한다).
+    @Config(qualifiers = "w832dp-h384dp-xxhdpi")
+    @Test fun landscapeNoSpaceOriginLatinDestination() {
+        val from = "견본광역시예시구문화체육센터정문앞버스정류장견본광역시예시구공공도서관별관"
+        val to = "Gangnam Station Exit 11 Bus Transfer Center Sample Avenue North Gate"
+        result(from = from, to = to, bars = true)
+        val (first, second) = splitLines(from, to)
+        assertTrue(first.isLineEllipsized(0))
+        assertTrue(second.visible().startsWith("→ Gangnam"))
+        assertTrue(title(from, to).truncated)
+        assertNamesLine(shown = true, from = from, to = to)
+        compose.assertNoTextUnderOverlays(floatingOverScroll = setOf("result_actions_capsule"))
+        compose.onRoot().captureRoboImage("src/test/screenshots/result_journey_nospace_latin_landscape_large.png")
     }
 }
