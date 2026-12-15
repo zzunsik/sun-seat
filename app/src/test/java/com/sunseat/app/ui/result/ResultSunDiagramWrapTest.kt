@@ -15,6 +15,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.sunseat.app.ui.WordJoinerRule
+import com.sunseat.app.ui.wordJoinerPaths
+import com.sunseat.app.ui.withoutWordJoiners
 import com.sunseat.app.domain.SunGoal
 import com.sunseat.app.ui.components.LocalDiagramTextLayout
 import com.sunseat.app.ui.map.LocalMapRenderer
@@ -26,7 +29,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -35,11 +38,20 @@ import org.robolectric.annotation.GraphicsMode
  * "앉은 쪽 기준 햇빛" 카드 설명 글이 "받는 시 / 간이에요", "테두리 / 는"처럼 어절 안에서 꺾였다.
  * 도식 라벨(좌우 이름·알약·추천)은 한 줄로 두고, 카드 설명 글은 띄어쓰기·줄바꿈 사이에서만 줄을 바꾼다(DESIGN 4.4).
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class, sdk = [36], qualifiers = "w320dp-h844dp-xxhdpi")
-class ResultSunDiagramWrapTest {
+class ResultSunDiagramWrapTest(private val wordJoiner: Boolean) {
     @get:Rule val compose = createComposeRule()
+
+    /** 두 경로에서 돈다: 기본(Android 14 이상, `Phrase`)과 Android 13 이하 대체 경로(단어 결합 문자, #284). 기준 이미지는 기본 경로에서만 찍는다. */
+    @get:Rule val joiner = WordJoinerRule(wordJoiner)
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "wordJoiner={0}")
+        fun paths() = wordJoinerPaths
+    }
 
     /** 도식 글자의 마지막 줄바꿈 결과(글자별). */
     private val diagramLayouts = linkedMapOf<String, TextLayoutResult>()
@@ -97,7 +109,7 @@ class ResultSunDiagramWrapTest {
                     )
                 }
                 for (line in 0 until layout.lineCount) assertFalse("'$shown' is ellipsized", layout.isLineEllipsized(line))
-                shown
+                shown.withoutWordJoiners()
             }
         }
     }
@@ -108,7 +120,7 @@ class ResultSunDiagramWrapTest {
         val capsule = compose.onNodeWithTag("result_journey_bar").fetchSemanticsNode().boundsInRoot
         compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, top - capsule.bottom - capsule.height / 2) }
         compose.waitForIdle()
-        compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
+        if (!wordJoiner) compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
     }
 
     // 해가 동쪽(오른쪽): 좌우 좌석 모두 "햇빛" 알약, 왼쪽 추천.

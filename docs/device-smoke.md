@@ -104,6 +104,23 @@ scripts/device-smoke.sh -s <serial> --apk app/build/outputs/apk/release/sun-seat
 - 에뮬레이터는 배치·회전·큰 글자·흐름 교차 확인용이다. 네이티브 지도 카메라·표식, 3D, 실제 손가락 제스처 확인을 대신하지 않는다.
 - 스크립트는 에뮬레이터를 설치·다운로드·시작하지 않는다.
 
+## 어절 대체 경로 강제 켜기 (#284)
+
+Android 13(API 33) 이하에서는 어절 규칙을 쓰는 화면 글에 단어 결합 문자(U+2060)를 넣어 어절 사이에서만 줄을 바꾼다(`docs/DESIGN.md` 4.4). Android 14 이상 기기에서는 이 경로가 켜지지 않으므로, TalkBack 확인처럼 14 이상 기기에서 이 경로를 봐야 할 때는 debug 빌드에서 시스템 속성으로 강제로 켠다. 스크립트 흐름과는 따로 손으로 한다.
+
+```bash
+adb -s <serial> shell setprop debug.sunseat.wordjoiner 1   # 켜기
+adb -s <serial> shell am force-stop com.sunseat.app         # 앱을 완전히 끝내고 다시 연다
+# … 확인 …
+adb -s <serial> shell setprop debug.sunseat.wordjoiner 0   # 끄기(공용 기기는 반드시 되돌린다)
+adb -s <serial> shell am force-stop com.sunseat.app
+```
+
+- 앱은 프로세스에서 어절 규칙 글을 처음 그릴 때 `getprop debug.sunseat.wordjoiner`를 한 번 읽는다(`WordJoiner`, `ui/components/WordText.kt`). 값이 `1`이면 켜진다. 값을 바꾼 뒤에는 앱을 강제 종료하고 다시 연다. 화면 회전·뒤로 가기로는 다시 읽지 않는다. `debug.*` 속성은 기기를 다시 켜면 사라진다.
+- debug 빌드에서만 읽는다. release 빌드는 이 속성을 읽지 않고 Android 버전으로만 정한다.
+- 켜졌는지: 화면만으로는 구분하기 어렵다(14 이상은 원래 어절 사이에서 꺾이고, `uiautomator dump`의 `text`는 낭독 글이라 원문이다). debug 빌드는 처음 읽을 때 로그를 남긴다: `adb -s <serial> logcat -d -s SunSeatWordJoiner`에서 `enabled=true`를 본다.
+- 확인할 것(TalkBack): 결과 결론 문장·카드 제목·카드 설명·구간 설명·날씨 안내, 축약 여정 바("출발 → 도착", 이어 쓴 2줄과 나눈 배치 모두), 햇빛 따라가기 차량 패널, 새 버전 대화상자·새 기능 안내, 저장한 경로 화면, 첫 화면 출발 시각 칩을 읽혀 원문과 같게 읽히는지(글자마다 끊어 읽거나 결합 문자를 소리 내지 않는지), 글자·단어 단위로 옮겨 읽을 때도 원문 글자대로 움직이는지 본다. 원문과 다르게 읽히면 #284의 대체 PR은 머지하지 않는다.
+
 ## 한계
 
 - 지도 안의 표식·이름표는 접근성 트리에 없어 볼 수 없다. 흐름 3은 debug 빌드가 남기는 지도 카메라 로그(`SunSeatMapCamera`: 모드·줌·보이는 영역·경로 외곽 상자·표식 상자, px, 좌표 없음, #168)로 표식 위치를 비교한다.

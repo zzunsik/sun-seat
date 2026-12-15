@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import com.sunseat.app.R
+import com.sunseat.app.ui.components.WordText
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
 import com.sunseat.app.ui.theme.bodyByWords
@@ -36,8 +37,8 @@ internal fun JourneyNames(origin: String, destination: String, modifier: Modifie
                 Text(stringResource(R.string.input_destination), hidden, style = label, color = scheme.onSurfaceVariant)
             },
             {
-                Text(origin, hidden, style = name, color = scheme.onSurface)
-                Text(destination, hidden, style = name, color = scheme.onSurface)
+                WordText(origin, hidden, style = name, color = scheme.onSurface)
+                WordText(destination, hidden, style = name, color = scheme.onSurface)
             },
         ),
         modifier = modifier.testTag(RESULT_JOURNEY_NAMES_TAG),

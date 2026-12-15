@@ -5,6 +5,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.sunseat.app.R
+import com.sunseat.app.ui.components.WordText
 import com.sunseat.app.domain.*
 import com.sunseat.app.ui.components.DiagramSun
 import com.sunseat.app.ui.components.SeatSunDiagram
@@ -29,7 +30,7 @@ internal fun SeatSpot.label(): String = listOfNotNull(
 @Composable
 internal fun SeatDetails(leg: LegResult, advice: LegAdvice.Sit, mode: TravelMode, departure: Instant, zone: ZoneId) {
     // 구간 설명 글은 어절 사이에서만 줄을 바꾼다. docs/DESIGN.md 4.4 (#254)
-    @Composable fun Note(text: String) { Text(text, style = MaterialTheme.typography.bodySmall.bodyByWords(), color = SunSeatTheme.scheme.onSurfaceVariant) }
+    @Composable fun Note(text: String) { WordText(text, style = MaterialTheme.typography.bodySmall.bodyByWords(), color = SunSeatTheme.scheme.onSurfaceVariant) }
     if (leg.leg.estimatedStationTiming) Note(stringResource(R.string.seat_station_estimate))
     if (advice.similarSides) Note(stringResource(R.string.seat_similar_sides))
     if (leg.leg.mode == Mode.BUS) {

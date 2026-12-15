@@ -42,7 +42,6 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -53,15 +52,18 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import com.sunseat.app.R
+import com.sunseat.app.ui.components.WordText
 import com.sunseat.app.domain.SunGoal
 import com.sunseat.app.domain.TravelMode
 import com.sunseat.app.ui.components.QuietButton
+import com.sunseat.app.ui.components.measureWords
 import com.sunseat.app.ui.icons.SunSeatIcons
 import com.sunseat.app.ui.theme.rememberSunSeatHaptics
 import com.sunseat.app.ui.theme.CapsuleShape
 import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
+import com.sunseat.app.ui.theme.WordStyle
 import com.sunseat.app.ui.theme.ellipsizedByWords
 import com.sunseat.app.ui.theme.normalByWords
 import java.time.LocalDateTime
@@ -166,7 +168,7 @@ private fun DepartureChip(label: String, onClick: () -> Unit) {
         Row(Modifier.heightIn(min = Spacing.touch).padding(horizontal = Spacing.l, vertical = Spacing.s),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Icon(painterResource(R.drawable.ic_ms_schedule), null, Modifier.size(Sizes.iconMedium))
-            Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge.normalByWords())
+            WordText(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge.normalByWords())
         }
     }
 }
@@ -293,7 +295,7 @@ fun JourneySummary(
         val full = "$origin → $destination"
         Column(verticalArrangement = Arrangement.Center) {
             if (!title.split) {
-                Text(full, style = style, color = scheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                WordText(full, style = style, color = scheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { this[JourneyTitleKey] = title })
             } else {
                 // 잰 배치를 그대로 그린다(판단과 그림이 어긋나지 않는다). 낭독은 이어 쓴 한 문장이다.
@@ -322,13 +324,16 @@ class JourneyTitleLayout(val split: Boolean, val lines: List<TextLayoutResult>, 
 /** 테스트가 축약 여정 줄의 실제 배치를 읽는 의미 속성(낭독에는 쓰이지 않는다). */
 val JourneyTitleKey = SemanticsPropertyKey<JourneyTitleLayout>("JourneyTitle")
 
-/** [JourneySummary]의 나눔 판단과 배치. [width]는 글이 차지할 수 있는 폭(px)이다. DESIGN 5.1 (#283) */
-internal fun measureJourneyTitle(measurer: TextMeasurer, style: TextStyle, origin: String, destination: String, width: Int): JourneyTitleLayout {
+/**
+ * [JourneySummary]의 나눔 판단과 배치. [width]는 글이 차지할 수 있는 폭(px)이다. DESIGN 5.1 (#283)
+ * 그리는 글과 같은 글로 잰다([measureWords]: Android 13 이하 대체 경로면 단어 결합 문자를 넣은 글, #284). 낭독 글은 원문이다.
+ */
+internal fun measureJourneyTitle(measurer: TextMeasurer, style: WordStyle, origin: String, destination: String, width: Int): JourneyTitleLayout {
     val bounded = Constraints(maxWidth = width.coerceAtLeast(0))
-    fun oneLine(text: String) = measurer.measure(text, style, TextOverflow.Ellipsis, maxLines = 1, constraints = bounded)
-    val originLine = measurer.measure("$origin →", style, softWrap = false, maxLines = 1).size.width
+    fun oneLine(text: String) = measurer.measureWords(text, style, TextOverflow.Ellipsis, maxLines = 1, constraints = bounded)
+    val originLine = measurer.measureWords("$origin →", style, softWrap = false, maxLines = 1).size.width
     if (originLine <= width) {
-        val joined = measurer.measure("$origin → $destination", style, TextOverflow.Ellipsis, maxLines = 2, constraints = bounded)
+        val joined = measurer.measureWords("$origin → $destination", style, TextOverflow.Ellipsis, maxLines = 2, constraints = bounded)
         return JourneyTitleLayout(split = false, lines = listOf(joined), truncated = joined.hasVisualOverflow)
     }
     val first = oneLine(origin)
@@ -336,7 +341,7 @@ internal fun measureJourneyTitle(measurer: TextMeasurer, style: TextStyle, origi
     // 두 줄의 자리와 전체 높이는 같은 글을 2줄 한 단락으로 잰 값을 쓴다(한 줄씩 잰 높이를 더하면 줄 간격 다듬기 때문에
     // 이어 쓴 2줄보다 낮아져 바 높이가 달라진다). 둘째 줄은 기준선을 2줄 단락의 둘째 기준선에 맞춘다(한 줄 단락은 위쪽
     // 줄 간격이 다듬어져 있어 줄 위끝에 맞추면 글자가 이어 쓴 둘째 줄보다 위에 그려진다).
-    val twoLines = measurer.measure("$origin\n→ $destination", style, TextOverflow.Clip, softWrap = false, maxLines = 2, constraints = bounded)
+    val twoLines = measurer.measureWords("$origin\n→ $destination", style, TextOverflow.Clip, softWrap = false, maxLines = 2, constraints = bounded)
     return JourneyTitleLayout(split = true, lines = listOf(first, second), truncated = first.hasVisualOverflow || second.hasVisualOverflow,
         secondTop = twoLines.getLineBaseline(1) - second.getLineBaseline(0), height = twoLines.size.height)
 }
