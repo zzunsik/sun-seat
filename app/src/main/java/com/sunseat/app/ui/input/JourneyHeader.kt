@@ -63,6 +63,7 @@ import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
 import com.sunseat.app.ui.theme.ellipsizedByWords
+import com.sunseat.app.ui.theme.normalByWords
 import java.time.LocalDateTime
 
 /** 펼친 여정 헤더 한 표면(DESIGN 5.1). 입력·후보 목록이 같은 태그를 쓴다. */
@@ -165,14 +166,7 @@ private fun DepartureChip(label: String, onClick: () -> Unit) {
         Row(Modifier.heightIn(min = Spacing.touch).padding(horizontal = Spacing.l, vertical = Spacing.s),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Icon(painterResource(R.drawable.ic_ms_schedule), null, Modifier.size(Sizes.iconMedium))
-            Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge.copy(
-                lineBreak = androidx.compose.ui.text.style.LineBreak(
-                    strategy = androidx.compose.ui.text.style.LineBreak.Strategy.HighQuality,
-                    strictness = androidx.compose.ui.text.style.LineBreak.Strictness.Normal,
-                    wordBreak = androidx.compose.ui.text.style.LineBreak.WordBreak.Phrase,
-                ),
-                localeList = androidx.compose.ui.text.intl.LocaleList("ko-KR"),
-            ))
+            Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge.normalByWords())
         }
     }
 }

@@ -31,6 +31,7 @@ import com.sunseat.app.ui.components.QuietButton
 import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
+import com.sunseat.app.ui.theme.normalByWords
 
 const val UPDATE_NOTICE_TAG = "update_notice"
 
@@ -96,19 +97,12 @@ internal fun UpdateDialogTitle(version: String) {
 /** 본문은 어절 단위로 줄을 바꾼다(DESIGN 4.4). 건너뛸 수 있으면 건너뛴 뒤 어떻게 되는지 함께 적는다. */
 @Composable
 internal fun UpdateDialogText(skippable: Boolean) {
-    val style = MaterialTheme.typography.bodyMedium.copy(lineBreak = WordLineBreak, localeList = KoreanLocale)
+    val style = MaterialTheme.typography.bodyMedium.normalByWords()
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         Text(stringResource(R.string.update_dialog_text), style = style)
         if (skippable) Text(stringResource(R.string.update_dialog_skip_detail), style = style)
     }
 }
-
-internal val WordLineBreak = androidx.compose.ui.text.style.LineBreak(
-    strategy = androidx.compose.ui.text.style.LineBreak.Strategy.HighQuality,
-    strictness = androidx.compose.ui.text.style.LineBreak.Strictness.Normal,
-    wordBreak = androidx.compose.ui.text.style.LineBreak.WordBreak.Phrase,
-)
-internal val KoreanLocale = androidx.compose.ui.text.intl.LocaleList("ko-KR")
 
 /**
  * 이 대화상자의 채움 주 행동은 "설치 파일 바로 받기" 하나다(DESIGN 4.3, 13장). 릴리스 페이지 열기·건너뛰기·닫기는 조용한 행동.
@@ -131,7 +125,7 @@ internal fun UpdateDialogButtons(onDownload: () -> Unit, onOpen: () -> Unit, onD
 
 @Composable
 private fun ButtonLabel(text: String) {
-    Text(text, style = LocalTextStyle.current.copy(lineBreak = WordLineBreak, localeList = KoreanLocale))
+    Text(text, style = LocalTextStyle.current.normalByWords())
 }
 
 /**
