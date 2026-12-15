@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -158,7 +160,8 @@ fun ResultScreen(
         val topCapsule: @Composable () -> Unit = {
             FloatingCapsule(
                 Modifier
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    // 위 캡슐 슬롯은 위·옆 인셋만 받는다(아래 인셋까지 받으면 슬롯 높이로 구한 본문 위 여백이 내비게이션 바만큼 커진다).
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     .padding(horizontal = Spacing.m, vertical = Spacing.s)
                     .fillMaxWidth()
                     .overlay("result_journey_capsule"),
@@ -188,7 +191,8 @@ fun ResultScreen(
             if (result != null) {
                 FloatingCapsule(
                     Modifier
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        // 아래 캡슐 슬롯은 아래·옆 인셋만 받는다(위 인셋까지 받으면 본문 아래 여백이 상태 표시줄만큼 커진다).
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                         .padding(horizontal = Spacing.m, vertical = Spacing.m)
                         .fillMaxWidth()
                         .overlay("result_actions_capsule"),
@@ -243,6 +247,9 @@ fun ResultScreen(
 }
 
 private enum class ResultScreenSlot { Top, Body, Bottom }
+
+/** 테스트가 결과 본문의 위·아래 여백(캡슐 측정값에서 구한 값)을 읽는 의미 속성(낭독에는 쓰이지 않는다, #283). */
+val ResultBodyPaddingKey = androidx.compose.ui.semantics.SemanticsPropertyKey<Pair<Dp, Dp>>("ResultBodyPadding")
 
 /**
  * 두 행동을 같은 폭으로 나란히 둔다. 어느 한쪽이 반 폭에 한 줄로 들어가지 않으면 위아래에 쌓는다.
@@ -347,6 +354,7 @@ private fun ResultContent(
     Column(
         Modifier
             .fillMaxSize()
+            .semantics { this[ResultBodyPaddingKey] = topPadding to bottomPadding }
             .verticalScroll(rememberScrollState())
             .padding(horizontal = Spacing.screen)
             .padding(top = topPadding, bottom = bottomPadding),
