@@ -21,6 +21,7 @@ import com.sunseat.app.R
 import com.sunseat.app.ui.components.PrimaryButton
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
+import com.sunseat.app.ui.theme.normalByWords
 
 const val WHATS_NEW_DIALOG_TAG = "whats_new_dialog"
 
@@ -66,7 +67,7 @@ fun WhatsNewDialog(version: String, onDismiss: () -> Unit) {
  */
 @Composable
 internal fun WhatsNewItems(items: List<String>) {
-    val style = MaterialTheme.typography.bodyMedium.copy(lineBreak = WordLineBreak, localeList = KoreanLocale)
+    val style = MaterialTheme.typography.bodyMedium.normalByWords()
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
         items.forEach { item ->
             Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {

@@ -74,3 +74,11 @@ fun TextStyle.ellipsizedByWords(): TextStyle = byWords(LineBreak.Simple)
 
 /** 카드 설명 글(본문) 줄바꿈: 문단 줄바꿈(`LineBreak.Paragraph`) + 어절 단위([byWords]). docs/DESIGN.md 4.4 (#243) */
 fun TextStyle.bodyByWords(): TextStyle = byWords(LineBreak.Paragraph)
+
+/**
+ * 문단 줄바꿈의 엄격도만 보통(`Strictness.Normal`)으로 둔 어절 단위 줄바꿈([byWords]).
+ * 차량 패널(#161), 새 버전 대화상자·새 기능 안내(#260), 저장한 경로(#222), 출발 시각 칩이 쓴다.
+ * 이 글들은 처음부터 엄격도 보통으로 그려 왔으므로 [bodyByWords](엄격)로 바꾸면 줄이 달라질 수 있어 그대로 둔다.
+ * 어절 줄바꿈 값은 이 파일에만 둔다(`WordBreakRuleSourceTest`). docs/DESIGN.md 4.4 (#284)
+ */
+fun TextStyle.normalByWords(): TextStyle = byWords(LineBreak.Paragraph.copy(strictness = LineBreak.Strictness.Normal))

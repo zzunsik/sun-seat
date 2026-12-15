@@ -32,9 +32,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.intl.LocaleList
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.LineBreak
 import com.sunseat.app.R
 import com.sunseat.app.data.routes.DataStoreSavedRoutesRepository
 import com.sunseat.app.data.routes.SavedRoute
@@ -45,6 +42,7 @@ import com.sunseat.app.ui.theme.CapsuleShape
 import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
+import com.sunseat.app.ui.theme.normalByWords
 
 const val SAVED_ROUTES_SECTION_TAG = "saved_routes_section"
 fun savedRouteChipTag(id: String) = "saved_route_$id"
@@ -66,11 +64,6 @@ fun savedRouteDescription(route: SavedRoute, currentLocationName: String): Strin
     R.string.saved_routes_chip_description, route.name, route.originName(currentLocationName), route.destination.name,
     travelModeLabel(route.mode), goalLabel(route.goal),
 )
-
-private val PhraseBreak = LineBreak(LineBreak.Strategy.HighQuality, LineBreak.Strictness.Normal, LineBreak.WordBreak.Phrase)
-
-/** 한국어 글을 어절 단위로 줄바꿈한다(DESIGN 4.4). 음절 사이에서 꺾이지 않게 한다. */
-internal fun TextStyle.phrase(): TextStyle = copy(lineBreak = PhraseBreak, localeList = LocaleList("ko-KR"))
 
 /**
  * 첫 화면 입력 헤더 표면 맨 아래의 저장한 경로(#222, DESIGN 5.1).
@@ -121,7 +114,7 @@ private fun SavedRouteChip(route: SavedRoute, currentLocationName: String, enabl
         Row(Modifier.heightIn(min = Spacing.touch).padding(start = Spacing.m, end = Spacing.l, top = Spacing.s, bottom = Spacing.s),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Icon(painterResource(if (route.fromCurrentLocation) R.drawable.ic_ms_my_location else R.drawable.ic_ms_bookmark_filled), null, Modifier.size(Sizes.iconSmall))
-            Text(route.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge.phrase())
+            Text(route.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge.normalByWords())
         }
     }
 }
