@@ -37,8 +37,8 @@ internal fun JourneyNames(origin: String, destination: String, modifier: Modifie
                 Text(stringResource(R.string.input_destination), hidden, style = label, color = scheme.onSurfaceVariant)
             },
             {
-                WordText(origin, hidden, style = name, color = scheme.onSurface)
-                WordText(destination, hidden, style = name, color = scheme.onSurface)
+                WordText(origin, modifier = hidden, style = name, color = scheme.onSurface)
+                WordText(destination, modifier = hidden, style = name, color = scheme.onSurface)
             },
         ),
         modifier = modifier.testTag(RESULT_JOURNEY_NAMES_TAG),

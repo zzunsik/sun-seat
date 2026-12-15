@@ -35,7 +35,7 @@ fun SectionCard(
         Column(Modifier.padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
             if (title != null) {
                 val titleModifier = Modifier.semantics { heading() }
-                if (titleStyle != null) WordText(title, titleModifier, style = titleStyle, color = SunSeatTheme.scheme.onSurface)
+                if (titleStyle != null) WordText(title, modifier = titleModifier, style = titleStyle, color = SunSeatTheme.scheme.onSurface)
                 else Text(title, titleModifier, style = MaterialTheme.typography.titleMedium, color = SunSeatTheme.scheme.onSurface)
             }
             content()

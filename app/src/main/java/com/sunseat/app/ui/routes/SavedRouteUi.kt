@@ -115,7 +115,7 @@ private fun SavedRouteChip(route: SavedRoute, currentLocationName: String, enabl
         Row(Modifier.heightIn(min = Spacing.touch).padding(start = Spacing.m, end = Spacing.l, top = Spacing.s, bottom = Spacing.s),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Icon(painterResource(if (route.fromCurrentLocation) R.drawable.ic_ms_my_location else R.drawable.ic_ms_bookmark_filled), null, Modifier.size(Sizes.iconSmall))
-            WordText(route.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge.normalByWords())
+            WordText(route.name, modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge.normalByWords())
         }
     }
 }

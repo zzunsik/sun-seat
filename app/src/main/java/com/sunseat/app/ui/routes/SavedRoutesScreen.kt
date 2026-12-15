@@ -117,12 +117,12 @@ fun SavedRoutesScreen(state: SavedRoutesUiState, actions: SavedRoutesActions, mo
                 IconButton(onClick = actions.onBack) { Icon(painterResource(R.drawable.ic_ms_arrow_back), stringResource(R.string.common_back)) }
                 // 개수는 제목 아래 줄에 둔다: 같은 줄에 두면 좁은 화면·큰 글자에서 제목이 단어 중간에서 꺾인다(독립 리뷰).
                 Column(Modifier.weight(1f).padding(end = Spacing.s)) {
-                    WordText(stringResource(R.string.saved_routes_manage_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall.normalByWords())
+                    WordText(stringResource(R.string.saved_routes_manage_title), modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall.normalByWords())
                     Text(stringResource(R.string.saved_routes_count, state.routes.size), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
             }
-            state.errorRes?.let { WordText(stringResource(it), Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.s), style = MaterialTheme.typography.bodyMedium.normalByWords(), color = scheme.error) }
-            if (state.routes.isEmpty()) WordText(stringResource(R.string.saved_routes_empty), Modifier.padding(Spacing.screen), style = MaterialTheme.typography.bodyMedium.normalByWords(), color = scheme.onSurfaceVariant)
+            state.errorRes?.let { WordText(stringResource(it), modifier = Modifier.padding(horizontal = Spacing.screen, vertical = Spacing.s), style = MaterialTheme.typography.bodyMedium.normalByWords(), color = scheme.error) }
+            if (state.routes.isEmpty()) WordText(stringResource(R.string.saved_routes_empty), modifier = Modifier.padding(Spacing.screen), style = MaterialTheme.typography.bodyMedium.normalByWords(), color = scheme.onSurfaceVariant)
             state.routes.forEachIndexed { index, route ->
                 if (index > 0) HorizontalDivider(Modifier.padding(start = Spacing.l), thickness = Sizes.hairline, color = scheme.outlineVariant)
                 SavedRouteRow(route, currentLocationName, actions, editing = state.rename?.id == route.id)

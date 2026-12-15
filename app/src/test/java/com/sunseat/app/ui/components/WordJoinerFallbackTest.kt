@@ -205,10 +205,10 @@ class WordJoinerFallbackTest {
             Scaled(fontScale) {
                 Column {
                     sentences.forEachIndexed { i, text ->
-                        WordText(text, Modifier.testTag("heading_$i"), style = MaterialTheme.typography.headlineMedium.headingByWords())
-                        WordText(text, Modifier.testTag("body_$i"), style = MaterialTheme.typography.bodyMedium.bodyByWords())
-                        WordText(text, Modifier.testTag("normal_$i"), style = MaterialTheme.typography.titleSmall.normalByWords())
-                        WordText(text, Modifier.testTag("summary_$i"), style = MaterialTheme.typography.titleMedium.ellipsizedByWords(),
+                        WordText(text, modifier = Modifier.testTag("heading_$i"), style = MaterialTheme.typography.headlineMedium.headingByWords())
+                        WordText(text, modifier = Modifier.testTag("body_$i"), style = MaterialTheme.typography.bodyMedium.bodyByWords())
+                        WordText(text, modifier = Modifier.testTag("normal_$i"), style = MaterialTheme.typography.titleSmall.normalByWords())
+                        WordText(text, modifier = Modifier.testTag("summary_$i"), style = MaterialTheme.typography.titleMedium.ellipsizedByWords(),
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }

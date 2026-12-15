@@ -168,7 +168,7 @@ private fun DepartureChip(label: String, onClick: () -> Unit) {
         Row(Modifier.heightIn(min = Spacing.touch).padding(horizontal = Spacing.l, vertical = Spacing.s),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Icon(painterResource(R.drawable.ic_ms_schedule), null, Modifier.size(Sizes.iconMedium))
-            WordText(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge.normalByWords())
+            WordText(label, modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge.normalByWords())
         }
     }
 }

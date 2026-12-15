@@ -82,8 +82,8 @@ private fun systemProperty(name: String): String? = try {
 @Composable
 fun WordText(
     text: String,
-    modifier: Modifier = Modifier,
     style: WordStyle,
+    modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
     overflow: TextOverflow = TextOverflow.Clip,
     maxLines: Int = Int.MAX_VALUE,
