@@ -329,8 +329,32 @@ class JourneySummaryWrapTest {
         assertFalse(layout.ellipsized())
     }
 
-    // 띄어쓰기 없는 긴 출발지(#283): 출발지 줄에서 말줄임하고 둘째 줄에 도착지가 보인다.
+    // 이어 쓸 때 줄보다 긴 어절(#242): 짧은 출발 뒤 띄어쓰기 없는 긴 도착지는 다음 줄로 이어 그 줄을 채운 뒤 말줄임한다
+    // (어절이 통째로 사라지거나 첫 줄이 말줄임되지 않는다).
     @Test fun wordLongerThanLineContinuesOnNextLine() {
+        val to = "견본광역시예시구문화체육센터정문앞버스정류장견본광역시"
+        for (width in listOf(160.dp, 240.dp)) {
+            val layout = summary("강남", to, width, fontScale = 1.5f)
+            assertEquals("$width: ${layout.lines()}", 2, layout.lineCount)
+            assertFalse("$width: first line is not ellipsized", layout.isLineEllipsized(0))
+            assertTrue("$width: the long word is ellipsized on the second line", layout.ellipsized())
+            val second = layout.visible().substringAfter("→ ").removeSuffix("…")
+            assertTrue("$width: second line holds the start of the long word: $second", second.length >= 4 && to.startsWith(second))
+            val em = with(layout.layoutInput.density) { layout.layoutInput.style.fontSize.toPx() }
+            assertTrue("$width: second line fills the width ${layout.getLineRight(1)} of ${layout.size.width}", layout.getLineRight(1) >= layout.size.width - 2 * em)
+        }
+    }
+
+    // 짧은 어절 뒤에 줄보다 긴 어절이 와도(이어 쓸 때) 띄어쓰기에서 줄을 바꾸고, 긴 어절은 둘째 줄에서 말줄임한다.
+    @Test fun shortWordThenWordLongerThanLine() {
+        val layout = summary("서울", "가상 견본광역시예시구문화체육센터정문앞버스정류장", 160.dp, fontScale = 1.5f)
+        assertBreaksBetweenWords(layout)
+        assertFalse(layout.isLineEllipsized(0))
+        assertTrue(layout.ellipsized())
+    }
+
+    // 띄어쓰기 없는 긴 출발지(#283): 나눠서 출발지 줄에서 말줄임하고 둘째 줄에 도착지가 보인다.
+    @Test fun noSpaceLongOriginEllipsizesOnOriginLine() {
         val from = "견본광역시예시구문화체육센터정문앞버스정류장"
         showSummary(from, "강남역", 160.dp, fontScale = 1.5f)
         val (first, second) = splitLines(from, "강남역")
@@ -339,8 +363,8 @@ class JourneySummaryWrapTest {
         assertEquals("→ 강남역", second.visible())
     }
 
-    // 짧은 어절 뒤에 줄보다 긴 어절이 오는 출발지도 출발지 줄에서 말줄임하고 도착지를 둘째 줄에 둔다.
-    @Test fun shortWordThenWordLongerThanLine() {
+    // 짧은 어절 뒤에 줄보다 긴 어절이 오는 출발지도 나눠서 출발지 줄에서 말줄임하고 도착지를 둘째 줄에 둔다.
+    @Test fun shortWordThenLongWordOriginEllipsizesOnOriginLine() {
         val from = "서울 견본광역시예시구문화체육센터정문앞버스정류장"
         showSummary(from, "강남역", 160.dp, fontScale = 1.5f)
         val (first, second) = splitLines(from, "강남역")
@@ -373,15 +397,22 @@ class JourneySummaryWrapTest {
         val need = Paragraph("$from →", input.style, Constraints(), input.density, input.fontFamilyResolver).maxIntrinsicWidth
         val needDp = with(compose.density) { kotlin.math.ceil(need).toInt().toDp() }
         val heights = mutableListOf<Float>()
+        val baselines = mutableListOf<Pair<Float, Float>>()
         for ((width, split) in listOf(needDp + 1.dp to false, needDp - 1.dp to true)) {
             summaryNames = from to toName
             summaryWidth = width
             compose.waitForIdle()
-            assertEquals("$width (needs $needDp)", split, title(from, toName).split)
-            heights += compose.onNodeWithText("$from → $toName", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.height
+            val title = title(from, toName)
+            assertEquals("$width (needs $needDp)", split, title.split)
+            val top = compose.onNodeWithText("$from → $toName", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.let { heights += it.height; it.top }
+            // 그린 두 이름 줄의 기준선(화면 좌표). 이어 쓰면 그린 글 배치, 나누면 그린 자리(첫 줄 0, 둘째 줄 secondTop).
+            baselines += if (!split) titleLayout(from, toName).let { top + it.getLineBaseline(0) to top + it.getLineBaseline(1) }
+                else title.lines.let { (a, b) -> top + a.getLineBaseline(0) to top + title.secondTop + b.getLineBaseline(0) }
         }
-        // 나눠도 이름 2줄 높이는 이어 쓴 2줄과 같다(바 높이가 바뀌지 않는다).
+        // 나눠도 이름 2줄 높이와 두 줄의 기준선은 이어 쓴 2줄과 같다(바 높이·줄 간격이 바뀌지 않는다).
         assertEquals("split title keeps the joined two-line height", heights[0], heights[1], 0.5f)
+        assertEquals("first line baseline", baselines[0].first, baselines[1].first, 0.5f)
+        assertEquals("second line baseline", baselines[0].second, baselines[1].second, 0.5f)
     }
 
     // 이어 쓸 때와 나눌 때 모두 낭독 글은 "출발 → 도착" 한 문장이다(화살표 줄이 따로 읽히지 않는다).

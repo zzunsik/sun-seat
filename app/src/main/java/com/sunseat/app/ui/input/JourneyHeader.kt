@@ -340,8 +340,9 @@ internal fun measureJourneyTitle(measurer: TextMeasurer, style: TextStyle, origi
     val first = oneLine(origin)
     val second = oneLine("→ $destination")
     // 두 줄의 자리와 전체 높이는 같은 글을 2줄 한 단락으로 잰 값을 쓴다(한 줄씩 잰 높이를 더하면 줄 간격 다듬기 때문에
-    // 이어 쓴 2줄보다 낮아져 바 높이가 달라진다).
+    // 이어 쓴 2줄보다 낮아져 바 높이가 달라진다). 둘째 줄은 기준선을 2줄 단락의 둘째 기준선에 맞춘다(한 줄 단락은 위쪽
+    // 줄 간격이 다듬어져 있어 줄 위끝에 맞추면 글자가 이어 쓴 둘째 줄보다 위에 그려진다).
     val twoLines = measurer.measure("$origin\n→ $destination", style, TextOverflow.Clip, softWrap = false, maxLines = 2, constraints = bounded)
     return JourneyTitleLayout(split = true, lines = listOf(first, second), truncated = first.hasVisualOverflow || second.hasVisualOverflow,
-        secondTop = twoLines.getLineTop(1) - first.getLineTop(0), height = twoLines.size.height)
+        secondTop = twoLines.getLineBaseline(1) - second.getLineBaseline(0), height = twoLines.size.height)
 }

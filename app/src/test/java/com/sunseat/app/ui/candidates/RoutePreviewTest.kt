@@ -167,8 +167,17 @@ class RoutePreviewTest {
         val fit = compose.onNodeWithText("지도 맞춤").fetchSemanticsNode().boundsInRoot
         assertTrue("fit action sits on the map below the header", fit.top >= header.bottom)
         // #283: 출발지가 "→"와 한 줄에 들지 않으면 출발·도착을 한 줄씩 나눠 그린다(글 배치 둘). 어느 쪽이든 이름은 2줄까지다.
-        val layout = title.fetchSemanticsNode().config[com.sunseat.app.ui.input.JourneyTitleKey]
+        val node = title.fetchSemanticsNode()
+        val layout = node.config[com.sunseat.app.ui.input.JourneyTitleKey]
         assertTrue(layout.lines.sumOf { it.lineCount } <= 2)
+        // 측정 배치가 그린 글과 같은지: 이어 쓰면 그린 글 배치의 줄 수, 나누면 그린 자리의 높이(2줄 단락 높이)를 맞춰 본다.
+        if (!layout.split) {
+            val drawn = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(drawn)
+            assertEquals("drawn title lines match the measured ones", layout.lines.single().lineCount, drawn.single().lineCount)
+        } else {
+            assertEquals("split title is drawn at the measured two-line height", layout.height.toFloat(), node.boundsInRoot.height, 0.5f)
+        }
         compose.onNodeWithText("자리 보기").assertIsDisplayed()
         compose.onNodeWithText("환승 2회", useUnmergedTree = true).assertIsDisplayed()
         // 접힌 시트는 상단 아래 영역의 절반을 넘지 않아 지도를 남긴다.
