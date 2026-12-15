@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import com.sunseat.app.R
+import com.sunseat.app.ui.components.WordText
 import com.sunseat.app.ui.components.PrimaryButton
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
@@ -71,8 +72,8 @@ internal fun WhatsNewItems(items: List<String>) {
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
         items.forEach { item ->
             Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                Text("•", style = style, color = SunSeatTheme.scheme.onSurfaceVariant, modifier = Modifier.clearAndSetSemantics {})
-                Text(item, style = style, modifier = Modifier.weight(1f))
+                WordText("•", style = style, color = SunSeatTheme.scheme.onSurfaceVariant, modifier = Modifier.clearAndSetSemantics {})
+                WordText(item, style = style, modifier = Modifier.weight(1f))
             }
         }
     }

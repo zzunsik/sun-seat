@@ -9,6 +9,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import com.sunseat.app.ui.WordJoinerRule
+import com.sunseat.app.ui.wordJoinerPaths
 import com.sunseat.app.ui.theme.SunSeatTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -17,7 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -27,11 +29,20 @@ import org.robolectric.annotation.GraphicsMode
  * 좁은 화면·큰 글자에서 버튼 글자와 본문이 어절 중간에서 꺾이거나 잘리지 않는다(DESIGN 4.4).
  * 320dp·1.5배(검증 기준)에서는 버튼 글자가 한 줄이고, 2배에서는 자르지 않고 어절 사이에서만 줄을 바꾼다.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class, sdk = [36], qualifiers = "w320dp-h844dp-xxhdpi")
-class UpdateDialogWrapTest {
+class UpdateDialogWrapTest(private val wordJoiner: Boolean) {
     @get:Rule val compose = createComposeRule()
+
+    /** 두 경로에서 돈다: 기본(Android 14 이상, `Phrase`)과 Android 13 이하 대체 경로(단어 결합 문자, #284). 기준 이미지는 기본 경로에서만 찍는다. */
+    @get:Rule val joiner = WordJoinerRule(wordJoiner)
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "wordJoiner={0}")
+        fun paths() = wordJoinerPaths
+    }
 
     private val buttons = listOf("설치 파일 바로 받기", "내려받기 페이지 열기", "이 버전 건너뛰기", "닫기")
     private val bodies = listOf("받은 설치 파일은", "건너뛰면 다음 버전이")

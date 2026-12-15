@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.Dp
 import com.sunseat.app.ui.text.word
 import com.sunseat.app.ui.text.label
 import com.sunseat.app.R
+import com.sunseat.app.ui.components.WordText
 import com.sunseat.app.domain.LegAdvice
 import com.sunseat.app.domain.LegResult
 import com.sunseat.app.domain.Mode
@@ -372,7 +373,7 @@ private fun ResultContent(
                     )
                 }
                 val (res, arg) = headlineRes(androidx.compose.ui.platform.LocalContext.current, request, result)
-                Text(
+                WordText(
                     if (arg != null) stringResource(res, arg) else stringResource(res),
                     style = MaterialTheme.typography.headlineMedium.headingByWords(),
                     color = scheme.onSurface,
@@ -455,7 +456,7 @@ private fun ResultContent(
                 }
                 SectionCard(title = title, titleStyle = cardTitle) {
                     if (placement == SunPlacement.AHEAD) {
-                        Text(stringResource(R.string.result_sun_ahead_detail), style = cardBody, color = scheme.onSurfaceVariant)
+                        WordText(stringResource(R.string.result_sun_ahead_detail), style = cardBody, color = scheme.onSurfaceVariant)
                     }
                     SeatSunDiagram(
                         sun = when (placement) {
@@ -473,8 +474,8 @@ private fun ResultContent(
             }
             Stagger(shown, index++) {
                 SectionCard(title = stringResource(R.string.result_timeline), titleStyle = cardTitle) {
-                    if (result.arrival != result.modeledArrival) Text(stringResource(R.string.result_unmodeled_time), style = cardNote, color = scheme.onSurfaceVariant)
-                    Text(stringResource(R.string.result_timeline_detail), style = cardNote, color = scheme.onSurfaceVariant)
+                    if (result.arrival != result.modeledArrival) WordText(stringResource(R.string.result_unmodeled_time), style = cardNote, color = scheme.onSurfaceVariant)
+                    WordText(stringResource(R.string.result_timeline_detail), style = cardNote, color = scheme.onSurfaceVariant)
                     SideTimeline(
                         leftSun = result.leftSpans.map { SunSpan(it.start, it.end) },
                         rightSun = result.rightSpans.map { SunSpan(it.start, it.end) },
@@ -620,13 +621,13 @@ private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: Z
             Text(formatDuration(leg.leg.duration), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
         when (val a = leg.advice) {
-            LegAdvice.Underground -> Text(stringResource(R.string.result_leg_underground), style = legNote, color = scheme.onSurfaceVariant)
-            LegAdvice.UnknownGround -> Text(stringResource(R.string.result_leg_unknown_ground), style = legNote, color = scheme.onSurfaceVariant)
-            LegAdvice.Walk -> Text(stringResource(R.string.result_leg_walk), style = legNote, color = scheme.onSurfaceVariant)
-            LegAdvice.NoSun -> Text(stringResource(R.string.result_leg_no_sun), style = legNote, color = scheme.onSurfaceVariant)
+            LegAdvice.Underground -> WordText(stringResource(R.string.result_leg_underground), style = legNote, color = scheme.onSurfaceVariant)
+            LegAdvice.UnknownGround -> WordText(stringResource(R.string.result_leg_unknown_ground), style = legNote, color = scheme.onSurfaceVariant)
+            LegAdvice.Walk -> WordText(stringResource(R.string.result_leg_walk), style = legNote, color = scheme.onSurfaceVariant)
+            LegAdvice.NoSun -> WordText(stringResource(R.string.result_leg_no_sun), style = legNote, color = scheme.onSurfaceVariant)
             LegAdvice.NoDifference -> {
                 Text(stringResource(R.string.result_leg_no_difference), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
-                Text(
+                WordText(
                     stringResource(
                         if (leg.leg.mode == Mode.SUBWAY) R.string.result_leg_both else R.string.result_leg_side_window,
                         formatDuration(leg.leftSun, zeroOk = true),
@@ -656,7 +657,7 @@ private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: Z
                     QuietButton(onClick = onSettings) { Text(stringResource(R.string.settings_bench_change)) }
                     listOf(Side.LEFT, Side.RIGHT).forEach { side ->
                         val b = leg.bench(side) ?: return@forEach
-                        Text(
+                        WordText(
                             stringResource(
                                 if (side == a.side) R.string.result_leg_bench_recommended else R.string.result_leg_bench,
                                 side.word(),
@@ -668,11 +669,11 @@ private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: Z
                         )
                     }
                     if ((leg.bench(a.side)?.front ?: Duration.ZERO) > Duration.ZERO) {
-                        Text(stringResource(R.string.result_subway_front_note), style = legNote, color = scheme.onSurfaceVariant)
+                        WordText(stringResource(R.string.result_subway_front_note), style = legNote, color = scheme.onSurfaceVariant)
                     }
                 } else {
                     val other = leg.sun(a.side.opposite)
-                    Text(
+                    WordText(
                         stringResource(R.string.result_leg_other, if (other.isZero) stringResource(R.string.common_shade) else stringResource(R.string.result_sun, formatDuration(other))),
                         style = legNote,
                         color = scheme.onSurfaceVariant,
