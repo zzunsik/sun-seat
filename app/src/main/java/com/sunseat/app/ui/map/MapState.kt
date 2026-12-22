@@ -47,6 +47,11 @@ data class MapState(
      * 지도 선택(#85)은 핀을 가운데 두는 지도라 맞춤이 없어 끈 채로 둔다.
      */
     val refitOnMeasure: Boolean = false,
+    /**
+     * #286: 이 지도와 같은 화면에 노선 범례 줄([RouteLineLegend])이 늘 보인다. 선택 미리보기·자리 결과가 켠다.
+     * 켜면 숨긴 승차·환승 이름표의 정보가 남는 곳이 TalkBack 요약이 아니라 화면의 범례다([Fallback.LINE_LEGEND], DESIGN 11.1).
+     */
+    val lineLegend: Boolean = false,
 )
 
 /** A new sequence requests one camera move, even when the coordinate is unchanged. */

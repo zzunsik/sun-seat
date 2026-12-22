@@ -5,7 +5,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -18,16 +21,22 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
 import com.sunseat.app.R
 import com.sunseat.app.domain.Mode
 import com.sunseat.app.domain.RecommendedExposure
+import com.sunseat.app.ui.components.WordText
 import com.sunseat.app.ui.formatDuration
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.SunSeatTheme
 import com.sunseat.app.ui.theme.TransitLineColors
+import com.sunseat.app.ui.theme.normalByWords
 import java.time.Duration
+
+/** 막대 라벨이 그려진 줄들(테스트 관측용, #286). 어절 대체 경로면 단어 결합 문자(U+2060)가 들어 있다. */
+internal val RouteBarLabelLinesKey = SemanticsPropertyKey<List<String>>("RouteBarLabelLines")
 
 /** Original boarding groups, with exact provided duration. Zero stays zero. */
 internal data class RouteTimePart(val range: IntRange, val duration: Duration)
@@ -79,6 +88,31 @@ private fun partDuration(duration: Duration): String =
     if (!duration.isZero && duration < Duration.ofMinutes(1)) stringResource(R.string.candidates_under_minute)
     else formatDuration(duration, zeroOk = true)
 
+/** 이음 공백(U+00A0): 이 자리에서는 줄을 바꾸지 않는다. */
+private const val NBSP = '\u00A0'
+
+/**
+ * 막대 라벨의 구간 이름(#286, DESIGN 6.2). 버스·지하철은 노선 이름을 쓰고, 여러 노선이면 지도 이름표처럼 첫 노선만 적어 "402 외 1"로 줄인다
+ * ([more]는 `map_line_more` 꼴, "외 1" 부분은 이음 공백으로 붙인다). 노선 이름이 없을 때만 수단 이름([modeName], "버스"·"지하철")이다.
+ * 도보·자가용·택시는 수단 이름이다. 버스는 모두 같은 색(2.5)이라 이 글자가 구간을 구분한다.
+ */
+internal fun barPartName(mode: Mode, lineName: String?, modeName: String, more: (first: String, rest: Int) -> String): String {
+    if (mode != Mode.BUS && mode != Mode.SUBWAY) return modeName
+    val lines = lineName.orEmpty().split(" / ").map { it.trim() }.filter { it.isNotEmpty() }
+    return when (lines.size) {
+        0 -> modeName
+        1 -> lines.single()
+        else -> lines.first() + more(lines.first(), lines.size - 1).removePrefix(lines.first()).replace(' ', NBSP)
+    }
+}
+
+/**
+ * 막대 라벨 한 줄(#286): 구간마다 "이름 시간"을 " · "로 잇는다. 이름 뒤 시간("402 외 1 12분", "도보 1분 미만")과 구분점 앞은 이음 공백으로 붙여
+ * 줄이 구간 사이(" · " 뒤)에서 바뀌게 한다. 노선 이름 안의 띄어쓰기는 그대로 둬 긴 이름은 어절 사이에서 꺾는다(4.4).
+ */
+internal fun barLabelLine(parts: List<Pair<String, String>>): String =
+    parts.joinToString("$NBSP· ") { (name, duration) -> name + NBSP + duration.replace(' ', NBSP) }
+
 @Composable
 internal fun routeBoardingLabel(item: CandidateUi, index: Int, taxi: Boolean): String {
     val leg = item.chosen.route.legs[index]
@@ -86,7 +120,7 @@ internal fun routeBoardingLabel(item: CandidateUi, index: Int, taxi: Boolean): S
 }
 
 @Composable
-private fun partColor(item: CandidateUi, index: Int): Color = when (item.chosen.route.legs[index].mode) {
+internal fun partColor(item: CandidateUi, index: Int): Color = when (item.chosen.route.legs[index].mode) {
     Mode.WALK -> SunSeatTheme.route.walk
     Mode.SUBWAY -> TransitLineColors.of(item.chips.getOrNull(index)?.lineName.orEmpty()) ?: SunSeatTheme.route.transit
     else -> SunSeatTheme.route.transit
@@ -98,13 +132,22 @@ fun RouteSegmentBar(item: CandidateUi, modifier: Modifier = Modifier, taxi: Bool
     val parts = routeTimeParts(item)
     val fractions = routeTimeFractions(item)
     val colors = parts.map { partColor(item, it.range.first) }
-    val labels = parts.map { part ->
+    val more = stringResource(R.string.map_line_more)
+    val durations = parts.map { partDuration(it.duration) }
+    // 낭독 라벨(바꾸지 않음): 버스는 수단 이름. 노선 번호 전체는 앞의 탑승 설명(routeDescription)이 이미 읽어 같은 번호를 두 번 읽지 않는다.
+    val labels = parts.mapIndexed { i, part ->
         val index = part.range.first
         val mode = item.chosen.route.legs[index].mode
         val name = if (mode == Mode.SUBWAY) item.chips.getOrNull(index)?.lineName.orEmpty().ifBlank { modeLabel(mode, taxi) }
             else modeLabel(mode, taxi)
-        "$name ${partDuration(part.duration)}"
+        "$name ${durations[i]}"
     }
+    // 보이는 라벨(#286): 버스도 노선 번호("402 12분", 여럿이면 "402 외 1 12분"). 색만으로는 어느 버스인지 알 수 없다(DESIGN 2.5, 6.2).
+    val visible = barLabelLine(parts.mapIndexed { i, part ->
+        val index = part.range.first
+        val mode = item.chosen.route.legs[index].mode
+        barPartName(mode, item.chips.getOrNull(index)?.lineName, modeLabel(mode, taxi)) { first, rest -> String.format(more, first, rest) } to durations[i]
+    })
     val descriptions = parts.map { part ->
         // Keep boarding identity distinct from the short, duration-focused visual label.
         val index = part.range.first
@@ -143,7 +186,14 @@ fun RouteSegmentBar(item: CandidateUi, modifier: Modifier = Modifier, taxi: Bool
             }
         }
         if (showSunBand) RouteSunBand(item, fractions)
-        Text(labels.joinToString(" · "), modifier = Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+        // 낭독은 위 막대 노드가 맡는다. 어절 규칙(WordText)으로 그려 "2호선 / 20분"·"40 / 2"처럼 음절에서 꺾이지 않는다(DESIGN 4.4).
+        var lines by remember(visible) { mutableStateOf(emptyList<String>()) }
+        Box(Modifier.testTag("route_bar_label_${item.id}").clearAndSetSemantics { this[RouteBarLabelLinesKey] = lines }) {
+            WordText(visible, MaterialTheme.typography.labelMedium.normalByWords(), color = scheme.onSurfaceVariant, onTextLayout = { layout ->
+                val text = layout.layoutInput.text.text
+                lines = (0 until layout.lineCount).map { text.substring(layout.getLineStart(it), layout.getLineEnd(it)) }
+            })
+        }
     }
 }
 

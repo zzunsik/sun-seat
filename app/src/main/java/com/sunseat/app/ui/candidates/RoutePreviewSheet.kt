@@ -32,6 +32,9 @@ import com.sunseat.app.domain.TripRequest
 import com.sunseat.app.ui.components.PrimaryButton
 import com.sunseat.app.ui.formatDuration
 import com.sunseat.app.ui.formatWon
+import com.sunseat.app.ui.map.LineLegendEntry
+import com.sunseat.app.ui.map.RouteLineLegend
+import com.sunseat.app.ui.map.legendLineColor
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
 import java.time.format.DateTimeFormatter
@@ -43,17 +46,20 @@ internal fun routeRideGroups(item: CandidateUi): List<IntRange> =
     routeLegGroups(item).filter { item.chosen.route.legs[it.first].mode != Mode.WALK }
 
 /**
- * 노선 조합 "1호선 → 2호선", "버스 140 → 2호선"(DESIGN 16.2). 지하철은 노선명, 버스는 "버스"와 번호를 함께 쓰고,
- * 노선명이 없으면 수단 이름만 쓴다. 대중교통이 아니거나 탈것이 없으면(도보만) 빈 문자열이다.
+ * 노선 범례 줄 항목(#286, DESIGN 11.1 안 A): 탑승마다 노선 이름 + 바로 위 지도에 그린 선의 색(지도와 같은 탑승 구간의 [Leg.lineName][com.sunseat.app.domain.Leg.lineName]으로 정하는 [legendLineColor]).
+ * 이름을 " → "로 이으면 노선 조합 "1호선 → 2호선", "버스 140 → 2호선"(DESIGN 16.2)이다. 지하철은 노선명, 버스는 "버스"와 번호를 함께 쓰고,
+ * 노선명이 없으면 수단 이름만 쓴다. 대중교통이 아니거나 탈것이 없으면(도보만) 빈 목록이다.
  */
 @Composable
-internal fun routeLineCombination(item: CandidateUi, transit: Boolean): String {
-    if (!transit) return ""
+internal fun routeLineLegendEntries(item: CandidateUi, transit: Boolean): List<LineLegendEntry> {
+    if (!transit) return emptyList()
     return routeRideGroups(item).map { range ->
         val index = range.first
-        if (item.chosen.route.legs[index].mode == Mode.SUBWAY) item.chips.getOrNull(index)?.lineName.orEmpty().ifBlank { routeBoardingLabel(item, index, false) }
-        else routeBoardingLabel(item, index, false)
-    }.joinToString(" → ")
+        val name = if (item.chosen.route.legs[index].mode == Mode.SUBWAY) item.chips.getOrNull(index)?.lineName.orEmpty().ifBlank { routeBoardingLabel(item, index, false) }
+            else routeBoardingLabel(item, index, false)
+        val leg = item.chosen.route.legs[index]
+        LineLegendEntry(name, legendLineColor(leg.mode, leg.lineName))
+    }
 }
 
 /** 후보 행과 미리보기 펼침이 같이 쓰는 "09:00 → 09:38"·요금 줄. 제공된 값만 쓴다(둘 다 없으면 빈 줄 자리만 남는다. 후보 행 배치 유지). */
@@ -85,7 +91,8 @@ internal fun RoutePreviewSheet(item: CandidateUi, request: TripRequest, onSeat: 
     val scheme = SunSeatTheme.scheme
     val transit = request.mode == TravelMode.TRANSIT
     val taxi = request.mode == TravelMode.TAXI
-    val lines = routeLineCombination(item, transit)
+    val legend = routeLineLegendEntries(item, transit)
+    val lines = legend.joinToString(" → ") { it.name }
     val rides = routeRideGroups(item)
     // 접힌 높이에는 내비게이션 바가 더해지므로, 펼친 부분의 첫 줄이 그 아래로 비치지 않게 그만큼 띄운다.
     val navigationBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -105,7 +112,8 @@ internal fun RoutePreviewSheet(item: CandidateUi, request: TripRequest, onSeat: 
                 PrimaryButton(onClick = onSeat, modifier = Modifier.testTag("preview_seat").semantics { traversalIndex = 1f }) { Text(stringResource(R.string.candidates_view_seat)) }
             }
             RouteSegmentBar(item, taxi = taxi)
-            if (lines.isNotBlank()) Text(lines, Modifier.testTag("preview_lines"), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
+            // #286: 노선 조합은 색 점 + 노선 이름 범례 줄이다(지도 이름표가 숨어도 화면에 남는다). 낭독은 줄 전체를 한 번("1호선 → 2호선").
+            if (legend.isNotEmpty()) RouteLineLegend(legend, scheme.surface, Modifier.testTag("preview_lines"), spoken = lines)
         }
         Column(Modifier.fillMaxWidth().padding(start = Spacing.screen, end = Spacing.screen, bottom = Spacing.screen, top = maxOf(Spacing.screen, navigationBottom + Spacing.s)),
             verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
