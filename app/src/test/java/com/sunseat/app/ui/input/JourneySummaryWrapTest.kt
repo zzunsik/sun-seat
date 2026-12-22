@@ -34,6 +34,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.sunseat.app.ui.WordJoinerRule
+import com.sunseat.app.ui.wordJoinerPaths
+import com.sunseat.app.ui.withoutWordJoiners
 import com.sunseat.app.ui.assertNoTextUnderOverlays
 import com.sunseat.app.domain.TripRequest
 import com.sunseat.app.ui.candidates.CandidatesActions
@@ -57,7 +60,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.LocalDateTime
@@ -67,11 +70,20 @@ import java.time.LocalDateTime
  * 축약 여정 글([JourneySummary])은 후보 완전 확장·미리보기의 상단 바와 결과의 상단 캡슐이 함께 쓴다. 세 곳 모두
  * 띄어쓰기 사이에서만 줄을 바꾸고(DESIGN 4.4), 2줄까지 줄바꿈 후 말줄임(DESIGN 5.1)은 그대로다.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class, sdk = [36], qualifiers = "w320dp-h640dp-xxhdpi")
-class JourneySummaryWrapTest {
+class JourneySummaryWrapTest(private val wordJoiner: Boolean) {
     @get:Rule val compose = createComposeRule()
+
+    /** 두 경로에서 돈다: 기본(Android 14 이상, `Phrase`)과 Android 13 이하 대체 경로(단어 결합 문자, #284). 기준 이미지는 기본 경로에서만 찍는다. */
+    @get:Rule val joiner = WordJoinerRule(wordJoiner)
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "wordJoiner={0}")
+        fun paths() = wordJoinerPaths
+    }
 
     // 이슈의 공개 장소 이름.
     private val fromName = "국립중앙박물관 어린이박물관"
@@ -183,11 +195,11 @@ class JourneySummaryWrapTest {
         return first to second
     }
 
-    /** 말줄임을 반영한 보이는 글(말줄임한 자리는 "…"). */
+    /** 말줄임을 반영한 보이는 글(말줄임한 자리는 "…"). 대체 경로의 단어 결합 문자는 빼고 원문 글자로 견준다. */
     private fun TextLayoutResult.visible(): String {
         val last = lineCount - 1
         val end = getLineEnd(last, visibleEnd = true)
-        return shown().substring(0, end) + if (isLineEllipsized(last)) "…" else ""
+        return (shown().substring(0, end) + if (isLineEllipsized(last)) "…" else "").withoutWordJoiners()
     }
 
     private fun TextLayoutResult.shown() = layoutInput.text.text
@@ -245,14 +257,14 @@ class JourneySummaryWrapTest {
         assertNamesLine(shown = true)
         // 본문 이름 줄은 위 캡슐 아래에서 시작한다(측정한 캡슐 높이로 여백을 둔다).
         compose.assertNoTextUnderOverlays(floatingOverScroll = setOf("result_actions_capsule"))
-        compose.onRoot().captureRoboImage("src/test/screenshots/result_journey_long_small_large_light.png")
+        if (!wordJoiner) compose.onRoot().captureRoboImage("src/test/screenshots/result_journey_long_small_large_light.png")
     }
 
     @Test fun resultCapsuleSmallLargeDark() {
         result(dark = true)
         splitLines()
         assertNamesLine(shown = true)
-        compose.onRoot().captureRoboImage("src/test/screenshots/result_journey_long_small_large_dark.png")
+        if (!wordJoiner) compose.onRoot().captureRoboImage("src/test/screenshots/result_journey_long_small_large_dark.png")
     }
 
     // 같은 부품을 쓰는 후보 완전 확장의 축약 여정 바와 미리보기 상단 바.
@@ -278,7 +290,7 @@ class JourneySummaryWrapTest {
         assertTrue(layout.ellipsized())
         assertTrue(title("서울역", toName).truncated)
         assertNamesLine(shown = true, from = "서울역")
-        compose.onRoot().captureRoboImage("src/test/screenshots/result_journey_short_long_small_large_light.png")
+        if (!wordJoiner) compose.onRoot().captureRoboImage("src/test/screenshots/result_journey_short_long_small_large_light.png")
     }
 
     @Test fun resultCapsuleSmallBreaksBetweenWords() {
@@ -480,6 +492,6 @@ class JourneySummaryWrapTest {
         assertTrue(title(from, to).truncated)
         assertNamesLine(shown = true, from = from, to = to)
         compose.assertNoTextUnderOverlays(floatingOverScroll = setOf("result_actions_capsule"))
-        compose.onRoot().captureRoboImage("src/test/screenshots/result_journey_nospace_latin_landscape_large.png")
+        if (!wordJoiner) compose.onRoot().captureRoboImage("src/test/screenshots/result_journey_nospace_latin_landscape_large.png")
     }
 }

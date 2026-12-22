@@ -16,6 +16,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.sunseat.app.ui.WordJoinerRule
+import com.sunseat.app.ui.wordJoinerPaths
 import com.sunseat.app.domain.SunGoal
 import com.sunseat.app.ui.map.LocalMapRenderer
 import com.sunseat.app.ui.map.MapRenderer
@@ -26,7 +28,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -35,11 +37,20 @@ import org.robolectric.annotation.GraphicsMode
  * "해는 주로 진행 방향 오른쪽 / 에 있어요"처럼 어절 안에서 꺾였다. 결과 화면의 제목(결론 문장·카드 제목)은
  * 띄어쓰기 사이에서만 줄을 바꾸고(DESIGN 4.4), 낭독되는 글은 화면 글과 같다.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class, sdk = [36], qualifiers = "w320dp-h844dp-xxhdpi")
-class ResultHeadingWrapTest {
+class ResultHeadingWrapTest(private val wordJoiner: Boolean) {
     @get:Rule val compose = createComposeRule()
+
+    /** 두 경로에서 돈다: 기본(Android 14 이상, `Phrase`)과 Android 13 이하 대체 경로(단어 결합 문자, #284). 기준 이미지는 기본 경로에서만 찍는다. */
+    @get:Rule val joiner = WordJoinerRule(wordJoiner)
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "wordJoiner={0}")
+        fun paths() = wordJoinerPaths
+    }
 
     private fun render(azimuth: Double, fontScale: Float, car: Boolean = false, goal: SunGoal = SunGoal.AVOID, dark: Boolean = false) {
         val route = if (car) ResultFixtures.carRoute else ResultFixtures.transitRoute
@@ -95,7 +106,7 @@ class ResultHeadingWrapTest {
         val capsule = compose.onNodeWithTag("result_journey_bar").fetchSemanticsNode().boundsInRoot
         compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, title - capsule.bottom - capsule.height / 2) }
         compose.waitForIdle()
-        compose.onRoot().captureRoboImage("src/test/screenshots/result_sun_side_small_large_$theme.png")
+        if (!wordJoiner) compose.onRoot().captureRoboImage("src/test/screenshots/result_sun_side_small_large_$theme.png")
     }
 
     @Test fun transitLeftLargeDark() {
