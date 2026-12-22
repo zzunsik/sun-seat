@@ -29,6 +29,7 @@ import com.sunseat.app.domain.weather.TripWeather
 import com.sunseat.app.ui.components.Exposure
 import com.sunseat.app.ui.components.ExposurePill
 import com.sunseat.app.ui.components.SectionCard
+import com.sunseat.app.ui.components.keepWords
 import com.sunseat.app.ui.formatDuration
 import com.sunseat.app.ui.icons.SunSeatIcons
 import com.sunseat.app.ui.theme.Sizes
@@ -40,13 +41,10 @@ import java.time.format.DateTimeFormatter
 /** 공유 카드 날짜·시각: 공유 글(`shareText`)의 출발 시각과 같은 형식. */
 private val ShareTimeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d HH:mm")
 
-/**
- * 결론 문장·장소 이름은 어절(띄어쓰기) 사이에서만 줄을 바꾼다. 글자 단위로 끊으면 "왼 / 쪽에"처럼 낱말이 갈린다(#223 디자인 리뷰).
- * `LineBreak.WordBreak.Phrase`는 한국어에서 어절을 지키지 않아, 어절 안 글자 사이에 단어 결합 문자(U+2060)를 넣는다.
- * 한 어절이 줄보다 길면 텍스트 엔진이 어절 안에서라도 끊으므로 잘리지 않는다. 카드는 낭독 트리에 들어가지 않는다.
- */
-internal fun keepWords(text: String): String =
-    text.split(' ').joinToString(" ") { word -> word.codePoints().toArray().joinToString("\u2060") { String(Character.toChars(it)) } }
+// 결론 문장·장소 이름은 어절(띄어쓰기) 사이에서만 줄을 바꾼다. 글자 단위로 끊으면 "왼 / 쪽에"처럼 낱말이 갈린다(#223 디자인 리뷰).
+// 어절 단위 줄바꿈(`WordBreak.Phrase` + 글 언어 `ko-KR`)은 Android 14(API 34) 이상에서만 어절을 지키고 13 이하에서는 무시된다(#249).
+// 카드는 그림으로 내보내므로 모든 버전에서 같은 줄이 나오게 어절 안 글자 사이에 단어 결합 문자를 넣는다([keepWords], 화면 글의 13 이하 대체 경로와 같은 함수).
+// 한 어절이 줄보다 길면 텍스트 엔진이 어절 안에서라도 끊으므로 잘리지 않는다. 카드는 낭독 트리에 들어가지 않는다.
 
 /** 수단·노선 요약에 이름을 적는 탑승 수. 넘치면 "외 N구간"으로 줄인다. */
 private const val MAX_RIDES = 3

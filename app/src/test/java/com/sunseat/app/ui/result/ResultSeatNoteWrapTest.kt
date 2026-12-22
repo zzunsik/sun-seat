@@ -9,6 +9,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import com.sunseat.app.ui.WordJoinerRule
+import com.sunseat.app.ui.wordJoinerPaths
 import com.sunseat.app.domain.GroundLevel
 import com.sunseat.app.domain.LatLng
 import com.sunseat.app.domain.Leg
@@ -26,7 +28,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
@@ -37,11 +39,20 @@ import java.time.Duration
  * 같은 `Note`를 쓰는 구간 설명 글과 같은 카드의 다른 회색 설명 글(지하철 안내 "…자리 선호는 설정에서…", 벤치 등 뒤·정면, 반대쪽 등)은
  * 띄어쓰기·줄바꿈 사이에서만 줄을 바꾼다(DESIGN 4.4). 글자 1배(390dp)와 320dp·1.5배를 본다.
  */
-@RunWith(RobolectricTestRunner::class)
+@RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h1900dp-xxhdpi")
-class ResultSeatNoteWrapTest {
+class ResultSeatNoteWrapTest(private val wordJoiner: Boolean) {
     @get:Rule val compose = createComposeRule()
+
+    /** 두 경로에서 돈다: 기본(Android 14 이상, `Phrase`)과 Android 13 이하 대체 경로(단어 결합 문자, #284). 기준 이미지는 기본 경로에서만 찍는다. */
+    @get:Rule val joiner = WordJoinerRule(wordJoiner)
+
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "wordJoiner={0}")
+        fun paths() = wordJoinerPaths
+    }
 
     /** 구간별 추천 카드 설명 글을 알아볼 조각. 같은 화면의 다른 카드 글과 겹치지 않는다. */
     private val noteFragments = listOf(

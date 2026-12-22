@@ -1,6 +1,7 @@
 package com.sunseat.app.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -62,18 +63,37 @@ internal val SunSeatTypography = Typography(
 private fun TextStyle.byWords(lineBreak: LineBreak): TextStyle =
     copy(lineBreak = lineBreak.copy(wordBreak = LineBreak.WordBreak.Phrase), localeList = LocaleList("ko-KR"))
 
+/**
+ * 어절 규칙을 붙인 글 스타일(#284). `TextStyle`이 아니라서 `Text`에 바로 넘길 수 없고, 글 변환과 함께 가는
+ * [com.sunseat.app.ui.components.WordText](그리기)·[com.sunseat.app.ui.components.measureWords](재기)로만 쓴다.
+ * - Android 14 이상: 어절 단위(`Phrase`) + `ko-KR`([byWords]). 글은 원문 그대로다.
+ * - Android 13 이하(대체 경로, [com.sunseat.app.ui.components.WordJoiner]): 이 버전들은 `Phrase`를 무시하므로 어절 단위를 빼고
+ *   (`WordBreak.Default`, 줄 채우는 방식·엄격도·`ko-KR`은 같다) 화면 글의 어절 안 글자 사이에 단어 결합 문자를 넣어 어절을 지킨다.
+ * docs/DESIGN.md 4.4 (#249, #284)
+ */
+@Immutable
+class WordStyle internal constructor(private val base: TextStyle, private val lineBreak: LineBreak) {
+    /** 그릴 때·잴 때 쓰는 스타일. [joiner]면 대체 경로다. 그리기·재기 부품만 부른다(`WordTextSourceTest`). */
+    internal fun textStyle(joiner: Boolean): TextStyle =
+        if (joiner) base.copy(lineBreak = lineBreak.copy(wordBreak = LineBreak.WordBreak.Default), localeList = LocaleList("ko-KR"))
+        else base.byWords(lineBreak)
+
+    override fun equals(other: Any?): Boolean = other is WordStyle && base == other.base && lineBreak == other.lineBreak
+    override fun hashCode(): Int = 31 * base.hashCode() + lineBreak.hashCode()
+}
+
 /** 제목(결과 결론 문장·카드 제목) 줄바꿈: 균형 줄바꿈(`LineBreak.Heading`) + 어절 단위([byWords]). docs/DESIGN.md 4.4 (#233) */
-fun TextStyle.headingByWords(): TextStyle = byWords(LineBreak.Heading)
+fun TextStyle.headingByWords(): WordStyle = WordStyle(this, LineBreak.Heading)
 
 /**
  * 줄 수를 제한하고 말줄임하는 글(축약 여정 바의 "출발 → 도착") 줄바꿈: 앞줄부터 채우는 줄바꿈(`LineBreak.Simple`) + 어절 단위([byWords]).
  * 균형 줄바꿈은 잘리기 전의 모든 줄을 고르게 맞추므로, 2줄에서 자르면 첫 줄이 덜 차고 보이는 이름이 줄어든다.
  * docs/DESIGN.md 4.4 (#242)
  */
-fun TextStyle.ellipsizedByWords(): TextStyle = byWords(LineBreak.Simple)
+fun TextStyle.ellipsizedByWords(): WordStyle = WordStyle(this, LineBreak.Simple)
 
 /** 카드 설명 글(본문) 줄바꿈: 문단 줄바꿈(`LineBreak.Paragraph`) + 어절 단위([byWords]). docs/DESIGN.md 4.4 (#243) */
-fun TextStyle.bodyByWords(): TextStyle = byWords(LineBreak.Paragraph)
+fun TextStyle.bodyByWords(): WordStyle = WordStyle(this, LineBreak.Paragraph)
 
 /**
  * 문단 줄바꿈의 엄격도만 보통(`Strictness.Normal`)으로 둔 어절 단위 줄바꿈([byWords]).
@@ -81,4 +101,4 @@ fun TextStyle.bodyByWords(): TextStyle = byWords(LineBreak.Paragraph)
  * 이 글들은 처음부터 엄격도 보통으로 그려 왔으므로 [bodyByWords](엄격)로 바꾸면 줄이 달라질 수 있어 그대로 둔다.
  * 어절 줄바꿈 값은 이 파일에만 둔다(`WordBreakRuleSourceTest`). docs/DESIGN.md 4.4 (#284)
  */
-fun TextStyle.normalByWords(): TextStyle = byWords(LineBreak.Paragraph.copy(strictness = LineBreak.Strictness.Normal))
+fun TextStyle.normalByWords(): WordStyle = WordStyle(this, LineBreak.Paragraph.copy(strictness = LineBreak.Strictness.Normal))

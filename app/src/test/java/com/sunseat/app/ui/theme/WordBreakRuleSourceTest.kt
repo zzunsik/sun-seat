@@ -32,7 +32,7 @@ class WordBreakRuleSourceTest {
 
     /** 모으기 전 네 곳(차량 패널·새 버전 대화상자·저장한 경로·출발 시각 칩)이 쓰던 값과 같아야 줄이 바뀌지 않는다. */
     @Test fun normalByWordsKeepsTheValuesTheScreensUsedBefore() {
-        val style = TextStyle().normalByWords()
+        val style = TextStyle().normalByWords().textStyle(joiner = false)
         assertEquals(LineBreak(LineBreak.Strategy.HighQuality, LineBreak.Strictness.Normal, LineBreak.WordBreak.Phrase), style.lineBreak)
         assertEquals(LocaleList("ko-KR"), style.localeList)
     }

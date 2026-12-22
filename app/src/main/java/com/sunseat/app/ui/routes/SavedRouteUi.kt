@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import com.sunseat.app.R
+import com.sunseat.app.ui.components.WordText
 import com.sunseat.app.data.routes.DataStoreSavedRoutesRepository
 import com.sunseat.app.data.routes.SavedRoute
 import com.sunseat.app.domain.SunGoal
@@ -114,7 +115,7 @@ private fun SavedRouteChip(route: SavedRoute, currentLocationName: String, enabl
         Row(Modifier.heightIn(min = Spacing.touch).padding(start = Spacing.m, end = Spacing.l, top = Spacing.s, bottom = Spacing.s),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Icon(painterResource(if (route.fromCurrentLocation) R.drawable.ic_ms_my_location else R.drawable.ic_ms_bookmark_filled), null, Modifier.size(Sizes.iconSmall))
-            Text(route.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge.normalByWords())
+            WordText(route.name, modifier = Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge.normalByWords())
         }
     }
 }

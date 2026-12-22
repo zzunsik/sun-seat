@@ -25,6 +25,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import com.sunseat.app.R
+import com.sunseat.app.ui.components.WordText
 import com.sunseat.app.data.update.GitHubReleaseRepository
 import com.sunseat.app.ui.components.PrimaryButton
 import com.sunseat.app.ui.components.QuietButton
@@ -99,8 +100,8 @@ internal fun UpdateDialogTitle(version: String) {
 internal fun UpdateDialogText(skippable: Boolean) {
     val style = MaterialTheme.typography.bodyMedium.normalByWords()
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-        Text(stringResource(R.string.update_dialog_text), style = style)
-        if (skippable) Text(stringResource(R.string.update_dialog_skip_detail), style = style)
+        WordText(stringResource(R.string.update_dialog_text), style = style)
+        if (skippable) WordText(stringResource(R.string.update_dialog_skip_detail), style = style)
     }
 }
 
@@ -125,7 +126,7 @@ internal fun UpdateDialogButtons(onDownload: () -> Unit, onOpen: () -> Unit, onD
 
 @Composable
 private fun ButtonLabel(text: String) {
-    Text(text, style = LocalTextStyle.current.normalByWords())
+    WordText(text, style = LocalTextStyle.current.normalByWords())
 }
 
 /**

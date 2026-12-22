@@ -29,6 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.sunseat.app.R
+import com.sunseat.app.ui.components.WordText
 import com.sunseat.app.domain.*
 import com.sunseat.app.ui.components.QuietButton
 import com.sunseat.app.ui.components.overlay
@@ -91,8 +92,8 @@ internal fun CabinPanel(point: TimelinePoint, mode: TravelMode, state: Simulatio
             val profileStyle=MaterialTheme.typography.bodySmall.normalByWords()
             com.sunseat.app.ui.components.ReflowRow(modifier = Modifier.fillMaxWidth(), headlines = listOf(seatTitle to seatTitleStyle, profileLabel to profileStyle), text = {
                 Column {
-                    Text(seatTitle,style=seatTitleStyle)
-                    Text(profileLabel,style=profileStyle,color=SunSeatTheme.scheme.onSurfaceVariant)
+                    WordText(seatTitle,style=seatTitleStyle)
+                    WordText(profileLabel,style=profileStyle,color=SunSeatTheme.scheme.onSurfaceVariant)
                 }
             }, action = {
                 Box {
@@ -105,7 +106,7 @@ internal fun CabinPanel(point: TimelinePoint, mode: TravelMode, state: Simulatio
                     }
                 }
             })
-            Text(summary,style=MaterialTheme.typography.bodySmall.normalByWords())
+            WordText(summary,style=MaterialTheme.typography.bodySmall.normalByWords())
             }
         }
     }
@@ -135,17 +136,17 @@ internal fun CabinPanel(point: TimelinePoint, mode: TravelMode, state: Simulatio
     }
     if (landscape) { Moment(); SeatSummary() }
     if(profile.kind in BusModels.kinds) BusModelRow(point,mode,profile,manual,state,actions)
-    recommended?.let { Text(stringResource(R.string.simulation_recommended_seat,
+    recommended?.let { WordText(stringResource(R.string.simulation_recommended_seat,
         if(point.leg.mode==Mode.CAR) it.label() else point.spot!!.label()),style=MaterialTheme.typography.bodySmall.normalByWords()) }
     light.cells.filter { it.seatId==chosen.id && it.window!=null }.groupBy { it.window }.forEach { (window,cells) ->
-        Text(stringResource(R.string.simulation_window_angle,stringResource(when(window!!) {
+        WordText(stringResource(R.string.simulation_window_angle,stringResource(when(window!!) {
             CabinWindow.LEFT -> R.string.simulation_window_left
             CabinWindow.RIGHT -> R.string.simulation_window_right
             CabinWindow.FRONT -> R.string.simulation_window_front
             CabinWindow.REAR -> R.string.simulation_window_rear
         }),cells.first().incidence!!.toInt()),style=MaterialTheme.typography.bodySmall.normalByWords())
     }
-    Text(stringResource(R.string.simulation_cabin_note),style=MaterialTheme.typography.bodySmall.normalByWords(),color=SunSeatTheme.scheme.onSurfaceVariant)
+    WordText(stringResource(R.string.simulation_cabin_note),style=MaterialTheme.typography.bodySmall.normalByWords(),color=SunSeatTheme.scheme.onSurfaceVariant)
     }
 }
 
@@ -154,7 +155,7 @@ internal fun CabinPanel(point: TimelinePoint, mode: TravelMode, state: Simulatio
 private fun BusModelRow(point: TimelinePoint, mode: TravelMode, profile: CabinProfile, manual: CabinKind?, state: SimulationUiState, actions: SimulationActions) {
     val estimate=BusModels.estimate(point.leg.busType)
     var open by remember(point.legIndex) { mutableStateOf(false) }
-    @Composable fun Note(text: String) = Text(text,style=MaterialTheme.typography.bodySmall.normalByWords(),color=SunSeatTheme.scheme.onSurfaceVariant)
+    @Composable fun Note(text: String) = WordText(text,style=MaterialTheme.typography.bodySmall.normalByWords(),color=SunSeatTheme.scheme.onSurfaceVariant)
     val modelTitle=stringResource(if(manual!=null) R.string.simulation_bus_model_manual else R.string.simulation_bus_model_estimated,
         stringResource(if(profile.kind==CabinKind.COACH) R.string.simulation_coach else R.string.simulation_bus))
     val modelTitleStyle=MaterialTheme.typography.bodyMedium.normalByWords()
@@ -166,7 +167,7 @@ private fun BusModelRow(point: TimelinePoint, mode: TravelMode, profile: CabinPr
     }
     com.sunseat.app.ui.components.ReflowRow(modifier = Modifier.fillMaxWidth(), headlines = listOf(modelTitle to modelTitleStyle, modelNote to MaterialTheme.typography.bodySmall.normalByWords()), text = {
         Column {
-            Text(modelTitle,style=modelTitleStyle)
+            WordText(modelTitle,style=modelTitleStyle)
             Note(modelNote)
         }
     }, action = {
@@ -189,7 +190,7 @@ private fun BusModelRow(point: TimelinePoint, mode: TravelMode, profile: CabinPr
     })
     state.notice?.takeIf { it.leg==point.legIndex }?.carry?.let { carry ->
         val from=carry.from!!.label()
-        Text(stringResource(if(carry.carried) R.string.simulation_seat_carried else R.string.simulation_seat_not_carried,from),style=MaterialTheme.typography.bodySmall.normalByWords())
+        WordText(stringResource(if(carry.carried) R.string.simulation_seat_carried else R.string.simulation_seat_not_carried,from),style=MaterialTheme.typography.bodySmall.normalByWords())
     }
     Note(stringResource(if(profile.kind==CabinKind.COACH) R.string.simulation_coach_note else R.string.simulation_bus_note))
 }
