@@ -41,6 +41,11 @@ run_case linux-path hit "/ho""me/someone/project"
 run_case windows-path hit "C:\\Us""ers\\someone\\project"
 run_case windows-path-escaped hit "C:\\\\Us""ers\\\\someone"
 run_case korean-path hit "/Us""ers/홍길동/project"
+run_case git-bash-path hit "/c/Us""ers/someone/project"
+run_case wsl-path hit "/mnt/c/Us""ers/someone/project"
+run_case option-mac-path hit "-I/Us""ers/someone/include"
+run_case option-linux-path hit "-I/ho""me/someone/include"
+run_case relative-home clean 'app/ui/home/HomeScreen.kt my-page/home/index'
 run_case path-placeholder clean 'C:\Users\... /Users/<이름>/project /home/$USER/x'
 run_case path-runner clean '/home/runner/work/repo'
 run_case path-in-url clean 'https://example.com/home/page'
@@ -85,6 +90,25 @@ count=$((count + 1))
 if out=$(bash "$SCAN" "$PWD" 2>&1); then echo "FAIL space-in-name: 통과함"; fails=$((fails + 1))
 elif [ "$(head -1 <<< "$out")" = "docs/a b.txt:2" ]; then echo "ok   space-in-name (hit)"
 else echo "FAIL space-in-name: $out"; fails=$((fails + 1)); fi
+
+# 이름에 값이 있는 파일, 링크 대상, UTF-16 텍스트
+# extra_case <이름> <첫 줄 기대값(정규식)> <값>
+extra_case() {
+  count=$((count + 1))
+  if out=$(bash "$SCAN" "$PWD" 2>&1); then echo "FAIL $1: 통과함"; fails=$((fails + 1))
+  elif head -1 <<< "$out" | grep -qE "$2" && ! grep -qF -- "$3" <<< "$out"; then echo "ok   $1 (hit)"
+  else echo "FAIL $1: $out"; fails=$((fails + 1)); fi
+}
+git rm -qf "docs/a b.txt"
+serial="R5""CT123ABCD"
+echo ok > "docs/$serial.txt"; git add "docs/$serial.txt"
+extra_case file-name '^\(이름을 가린 파일.*:0$' "$serial"
+git rm -qf "docs/$serial.txt"; mkdir -p docs
+ln -s "/ho""me/someone/x" docs/link; git add docs/link
+extra_case symlink '^docs/link:1$' someone
+git rm -qf docs/link; mkdir -p docs
+printf 'x\nsomeone@%s\n' gmail.com | perl -MEncode -0777 -pe '$_ = encode("UTF-16", $_)' > docs/utf16.txt; git add docs/utf16.txt
+extra_case utf16 '^docs/utf16.txt:2$' someone
 
 echo "== ${count}건 중 실패 ${fails}건"
 [ "$fails" -eq 0 ]

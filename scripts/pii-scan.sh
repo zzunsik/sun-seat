@@ -12,6 +12,7 @@
 #   - 소수점 셋째 자리 이상인 국내 좌표(위도 33~38, 경도 124~131). 끝의 0은 자릿수로 세지 않는다.
 #     공개 장소나 지어낸 값이면 scripts/pii-scan-allow.txt에 값과 근거를 적는다.
 #
+# 파일 내용과 이름, 심볼릭 링크가 가리키는 경로를 본다. 바이너리(BOM 없는 UTF-16 포함)는 내용을 보지 않는다.
 # 찾은 값은 출력하지 않는다. CI 로그도 공개되므로 `파일:줄`만 찍는다.
 # 종료 코드: 0 없음, 1 찾음, 2 사용법·실행 오류
 set -euo pipefail
@@ -24,6 +25,7 @@ cd "$root"
 
 program=$(cat <<'PERL'
 use strict; use warnings;
+use Encode qw(decode encode);
 
 my %allow;
 open(my $fh, '<', $ENV{PII_ALLOW}) or die "allow: $!";
@@ -41,8 +43,12 @@ my $private_ip = qr/10\.$octet|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]
 sub hit {
     my ($s) = @_;
 
-    # 로컬 사용자 경로. 주소의 경로(example.com/home/x)는 앞 글자로 거른다.
-    while ($s =~ m{(?<![\w.~-])/(?:Users|home)/([\w\x80-\xff-][\w.\x80-\xff-]*)}g) {
+    # 로컬 사용자 경로. /c·/mnt/c(Git Bash·WSL)나 -I 같은 옵션이 앞에 붙어도 찾고, 웹 주소의 경로는 뺀다.
+    while ($s =~ m{(\S*?)/Users/([\w\x80-\xff-][\w.\x80-\xff-]*)}g) {
+        return 1 unless $1 =~ m{https?://}i || $2 eq 'runner';
+    }
+    # home은 상대 경로(ui/home/…)에도 흔해서 경로가 시작하는 자리나 옵션 바로 뒤만 본다.
+    while ($s =~ m{(?:(?<![\w.~-])|(?<![\w-])-[A-Za-z]+)/home/([\w\x80-\xff-][\w.\x80-\xff-]*)}g) {
         return 1 unless $1 eq 'runner';
     }
     return 1 if $s =~ m{\b[A-Za-z]:[\\/]+Users[\\/]+[\w\x80-\xff-]}i;
@@ -80,17 +86,31 @@ my $found = 0;
 $/ = "\0";
 my @files = <STDIN>;
 chomp @files;
+my $index = 0;
 for my $file (@files) {
-    next if -l $file || !-f $file;
-    open(my $in, '<:raw', $file) or die "$file: $!";
-    my $text = do { local $/; <$in> };
-    close $in;
-    next if !defined $text || index(substr($text, 0, 8000), "\0") >= 0;
+    $index++;
+    my $shown = $file;
+    if (hit($file)) {    # 이름에 값이 있으면 이름도 찍지 않는다
+        $shown = "(이름을 가린 파일, git ls-files의 ${index}번째)";
+        print "$shown:0\n";
+        $found++;
+    }
+    my $text;
+    if (-l $file) {
+        $text = readlink $file;    # 링크는 가리키는 경로를 본다
+    } elsif (-f $file) {
+        open(my $in, '<:raw', $file) or die "$shown: $!";
+        $text = do { local $/; <$in> };
+        close $in;
+    }
+    next if !defined $text;
+    $text = encode('UTF-8', decode('UTF-16', $text)) if $text =~ /^(?:\xff\xfe|\xfe\xff)/;
+    next if index(substr($text, 0, 8000), "\0") >= 0;
     my $n = 0;
     for my $line (split /\n/, $text) {
         $n++;
         next unless hit($line);
-        print "$file:$n\n";
+        print "$shown:$n\n";
         $found++;
     }
 }

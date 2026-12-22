@@ -18,7 +18,9 @@ binmode(STDOUT, ':encoding(UTF-8)');
 binmode(STDERR, ':encoding(UTF-8)');
 use utf8;
 
-sub norm { my ($s) = @_; return lc NFC(decode('UTF-8', $s)); }
+sub norm { return lc NFC($_[0]); }
+# UTF-8로 읽히지 않으면 undef
+sub strict_utf8 { my $s = $_[0]; return eval { decode('UTF-8', $s, Encode::FB_CROAK) }; }
 sub stop { print STDERR "pre-push: $_[0]\n"; exit 1; }
 
 # git을 셸 없이 부른다. 실패하면 검사를 못 한 것이므로 push를 막는다.
@@ -37,6 +39,8 @@ open(my $words_file, '<:raw', $path)
     or stop('금지어 파일이 없습니다(~/.config/sun-seat/banned-words.txt). AGENTS.md "식별 정보 검사"대로 만든 뒤 다시 push하세요.');
 my @words;
 while (my $line = <$words_file>) {
+    $line = strict_utf8($line);
+    stop('금지어 파일을 UTF-8로 읽지 못했습니다. UTF-8로 저장한 뒤 다시 push하세요.') if !defined $line || $line =~ /\0/;
     $line = norm($line);
     $line =~ s/^\x{FEFF}//;
     $line =~ s/^\s+|\s+$//g;
@@ -45,7 +49,15 @@ while (my $line = <$words_file>) {
 close $words_file;
 stop('금지어 파일이 비어 있습니다(~/.config/sun-seat/banned-words.txt).') unless @words;
 
-sub banned { my $s = norm($_[0]); for my $w (@words) { return 1 if index($s, $w) >= 0 } return 0; }
+# UTF-8이 아닌 내용은 CP949로도 읽어 본다.
+sub banned {
+    my $utf8 = strict_utf8($_[0]);
+    my @texts = defined $utf8 ? ($utf8) : (decode('UTF-8', $_[0]), decode('cp949', $_[0]));
+    for my $text (map { norm($_) } @texts) {
+        for my $w (@words) { return 1 if index($text, $w) >= 0 }
+    }
+    return 0;
+}
 
 my ($remote) = @ARGV;
 my %remotes = map { $_ => 1 } split /\n/, git('remote');
@@ -56,7 +68,12 @@ while (my $ref_line = <STDIN>) {
     my ($local_ref, $local_sha, $remote_ref, $remote_sha) = split ' ', $ref_line;
     next if !defined $remote_sha || $local_sha =~ /^0+$/;    # 원격 브랜치 삭제
     push @found, '브랜치·태그 이름' if banned($remote_ref);
-    push @found, '태그 메시지' if git('cat-file', '-t', $local_sha) =~ /^tag/ && banned(git('cat-file', 'tag', $local_sha));
+    # 태그가 다른 태그를 가리키면 안쪽 태그까지 본다.
+    for (my $object = $local_sha; git('cat-file', '-t', $object) =~ /^tag/;) {
+        my $tag = git('cat-file', 'tag', $object);
+        push @found, '태그 메시지' if banned($tag);
+        ($object) = $tag =~ /^object ([0-9a-f]+)/ or stop('태그를 읽지 못했습니다.');
+    }
 
     my @not = @known;
     push @not, $remote_sha
@@ -64,13 +81,15 @@ while (my $ref_line = <STDIN>) {
     for my $sha (split /\n/, git('rev-list', $local_sha, (@not ? ('--not', @not) : ()))) {
         next if $seen{$sha}++;
         my $short = substr($sha, 0, 9);
-        push @found, "$short 커밋 메시지·작성자" if banned(git('log', '-1', '--format=%an%n%ae%n%cn%n%ce%n%B', $sha));
-        for my $name (split /\0/, git('diff-tree', '--root', '--no-commit-id', '-r', '-z', '--no-renames', '--name-only', '--diff-filter=A', $sha)) {
+        push @found, "$short 커밋 메시지·작성자" if banned(git('log', '-1', '--encoding=UTF-8', '--format=%an%n%ae%n%cn%n%ce%n%B', $sha));
+        my @parents = split ' ', git('log', '-1', '--format=%P', $sha);
+        stop("$short 은 부모가 셋 이상인 병합이라 검사할 수 없습니다. 둘씩 나눠 병합하세요.") if @parents > 2;
+        for my $name (split /\0/, git('show', '--remerge-diff', '--format=', '-z', '--no-renames', '--name-only', '--diff-filter=A', $sha)) {
             push @found, "$short 새 파일 이름" if banned($name);
         }
 
         my ($file, $line, $old, $new) = ('', 0, 0, 0);
-        for my $text (split /\n/, git('-c', 'core.quotepath=off', 'show', '--remerge-diff', '--format=', '-U0', '--no-color',
+        for my $text (split /\n/, git('-c', 'core.quotepath=off', 'show', '--remerge-diff', '--format=', '-U0', '--text', '--no-color',
                                       '--no-ext-diff', '--no-textconv', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', $sha)) {
             if ($old > 0 && $text =~ /^-/) { $old--; next; }
             if ($new > 0 && $text =~ /^\+/) {

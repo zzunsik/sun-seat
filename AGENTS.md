@@ -176,7 +176,7 @@
 - 작업은 `develop`에 모으고, 릴리스할 때만 `develop` → `main` PR을 머지 커밋으로 합친다(#120).
 - 릴리스 전용 브랜치(`release/*`)는 만들지 않는다. **`main`의 머지 커밋에 단 태그**로 버전을 관리한다.
 - 태그 `v*`는 ruleset `protect-release-tags`로 이동·삭제를 막는다(우회 없음). 시험용 태그는 `v*`가 아닌 이름을 쓴다. `v*`가 아닌 태그에서는 릴리스 워크플로가 돌지 않는다.
-- 핫픽스: 기본은 `develop`에서 고쳐 다음 끝번호로 릴리스한다. `develop`에 내보내면 안 되는 변경이 쌓여 있을 때만 `main`에서 `hotfix/<이슈번호>-<요약>`을 만들어 `main`으로 PR(머지 커밋) → 태그 → 같은 수정을 `develop`에도 PR로 반영한다.
+- 핫픽스: 기본은 `develop`에서 고쳐 다음 끝번호로 릴리스한다. `develop`에 내보내면 안 되는 변경이 쌓여 있을 때만 `main`에서 `hotfix/<이슈번호>-<요약>`을 만들어 버전을 올리고 조각을 모은 뒤(`scripts/changelog.sh collect`) `main`으로 PR(머지 커밋) → 태그 → 같은 수정을 `develop`에도 PR로 반영한다.
 
 ### 버전 번호 (SemVer `v주.중간.끝`)
 
@@ -393,7 +393,7 @@ apksigner verify --print-certs sun-seat-vX.Y.Z.apk   # 인증서 SHA-256이 릴�
 - **CI `pii-scan` job**(`scripts/pii-scan.sh`): 추적하는 파일에서 공개해도 되는 패턴만 찾는다. 로컬 사용자 경로, 사설 IP, adb 시리얼 형태, noreply가 아닌 이메일, 소수점 셋째 자리 이상 좌표다. 시크릿을 쓰지 않아 포크 PR에서도 돈다. 로그에는 `파일:줄`만 찍는다.
   - push 전에 `bash scripts/pii-scan.sh`로 똑같이 돌려 볼 수 있다.
   - 공개 장소나 지어낸 좌표가 걸리면 `scripts/pii-scan-allow.txt`에 값과 근거를 적는다. 패턴을 느슨하게 고쳐 통과시키지 않는다.
-  - 이슈·PR 본문과 댓글, 커밋 메시지, 그림 파일은 보지 않는다. 직접 확인한다.
+  - 이슈·PR 본문과 댓글, 커밋 메시지, 그림 같은 바이너리 파일의 내용은 보지 않는다. 직접 확인한다.
 - **로컬 pre-push 훅**(`scripts/git-hooks/pre-push`): 실명처럼 목록 자체가 비밀인 금지어를 push 전에 찾는다. 아직 원격에 없는 커밋의 더한 줄·새 파일 이름·메시지·작성자와 브랜치·태그 이름을 본다. 금지어는 출력하지 않는다. git 2.35 이상과 perl이 필요하다(Windows는 Git Bash에 들어 있다).
   1. 금지어 파일을 저장소 밖에 만든다. 한 줄에 하나, `#`으로 시작하는 줄은 설명이다. 파일이 없거나 비어 있으면 훅이 push를 막는다. 이 파일의 내용을 저장소·이슈·PR·로그에 적지 않는다.
 
@@ -403,10 +403,10 @@ apksigner verify --print-certs sun-seat-vX.Y.Z.apk   # 인증서 SHA-256이 릴�
      chmod 600 ~/.config/sun-seat/banned-words.txt
      ```
 
-  2. 훅을 설치한다. 클론마다 한 번 하면 그 클론의 모든 워크트리에 적용된다. 훅이 바뀌면 다시 복사한다.
+  2. 훅을 설치한다. 클론마다 한 번 하면 그 클론의 모든 워크트리에 적용된다. 훅이 바뀌면 다시 복사한다. `core.hooksPath`를 쓰면 그 폴더에 설치되어, 같은 폴더를 쓰는 다른 저장소에도 적용된다.
 
      ```bash
-     hooks=$(git rev-parse --git-common-dir)/hooks
+     hooks=$(git rev-parse --git-path hooks)
      cp scripts/git-hooks/pre-push "$hooks/pre-push" && chmod +x "$hooks/pre-push"
      ```
 

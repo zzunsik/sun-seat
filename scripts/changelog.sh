@@ -84,6 +84,8 @@ cmd_collect() {
   [ -n "$files" ] || { echo "모을 조각이 없습니다."; return; }
   while IFS= read -r file; do check_format "$file" < "$file" || exit 1; done <<< "$files"
   mkdir -p "$DIR/releases"
+  # 다듬으면서 끝 줄바꿈이 빠졌으면 채운다. 그대로 덧붙이면 두 항목이 한 줄이 된다.
+  if [ -s "$out" ] && [ -n "$(tail -c 1 "$out")" ]; then echo >> "$out"; fi
   while IFS= read -r file; do
     issue=${file#"$DIR"/}
     issue=${issue%%-*}

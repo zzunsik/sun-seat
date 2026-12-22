@@ -87,11 +87,41 @@ git merge -q side > /dev/null 2>&1 || true
 echo '가상금지어' > c.txt; git add c.txt; git commit -qm '병합'
 try_push merge-resolution block 'c.txt:1' origin merge
 
+branch merge-name; echo y > d.txt; commit d.txt
+git merge -q --no-commit side > /dev/null 2>&1
+echo x > SecretCorp.txt; git add SecretCorp.txt; git commit -qm '병합'
+try_push merge-new-file-name block '새 파일 이름' origin merge-name
+
+for n in 1 2; do branch "octo$n"; echo x > "o$n.txt"; commit "o$n.txt"; done
+branch octopus; echo x > o3.txt; commit o3.txt
+git merge -q octo1 octo2 -m '병합' > /dev/null 2>&1
+try_push octopus-merge block '부모가 셋 이상' origin octopus
+
+branch binary; printf 'a\0b\nSecretCorp\n' > a.dat; commit a.dat
+try_push binary-file block 'a.dat:2' origin binary
+
+branch cp949; perl -MEncode -Mutf8 -e 'print encode("cp949", "가상금지어\n")' > a.txt; commit a.txt
+try_push cp949-content block 'a.txt:1' origin cp949
+
+branch encoding; echo x > a.txt; commit a.txt '가상금지어 반영'
+git config i18n.logOutputEncoding cp949
+try_push log-encoding block '커밋 메시지' origin encoding
+git config --unset i18n.logOutputEncoding
+
+git tag -a inner -m '가상금지어' develop
+git tag -a outer -m '바깥' inner
+git tag -d inner > /dev/null
+try_push nested-tag block '태그 메시지' origin outer
+
 git checkout -q clean
 try_push delete-branch pass '' origin --delete clean
 
 git checkout -q develop
 branch url; echo x > b.txt; commit b.txt
+perl -MEncode -Mutf8 -e 'print encode("UTF-16", "가상금지어\n")' > "$work/words.txt"
+try_push utf16-word-file block 'UTF-8로 읽지 못했습니다' origin url
+perl -MEncode -Mutf8 -e 'print encode("cp949", "가상금지어\n")' > "$work/words.txt"
+try_push cp949-word-file block 'UTF-8로 읽지 못했습니다' origin url
 : > "$work/words.txt"
 try_push empty-word-file block '비어 있습니다' origin url
 rm "$work/words.txt"

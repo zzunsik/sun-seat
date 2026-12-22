@@ -68,6 +68,11 @@ check bad-name fail '구현' develop bad_name '이름은'
 check empty-content fail '구현' develop empty '비었습니다'
 check not-a-list fail '구현' develop not_list '시작해야'
 check bad-format-in-setup fail '세팅' develop not_list
+# 이미 있던 조각을 지우기만 한 PR
+echo '- 앞 PR의 조각' > changelog.d/9-old.md; git add changelog.d/9-old.md; git commit -qm '조각'
+remove_only() { git rm -q changelog.d/9-old.md; }
+check remove-only fail '구현' develop remove_only '조각이 필요합니다'
+git rm -q changelog.d/9-old.md; git commit -qm '조각 지움'
 check main-clean pass '' main none
 check main-leftover fail '세팅' main good 'collect'
 
@@ -80,6 +85,7 @@ want=$'- 둘째 이슈 하나 (#2)\n- 둘째 이슈 둘 (#2)\n- 열째 이슈 (#
 got=$(cat changelog.d/releases/0.2.0.md)
 result collect-order same "$(same "$got" "$want")" "$got"
 result collect-removes 1 "$(find changelog.d -maxdepth 1 -type f | wc -l | tr -d ' ')" "$(ls changelog.d)"
+printf '%s' "$want" > changelog.d/releases/0.2.0.md # 다듬다가 끝 줄바꿈이 빠진 경우
 echo '- 시험판 뒤 수정' > changelog.d/11-c.md
 bash "$TOOL" collect 0.2.0 > /dev/null
 got=$(bash "$TOOL" notes v0.2.0)
