@@ -20,6 +20,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.sunseat.app.domain.Leg
+import com.sunseat.app.ui.components.keepWords
 import com.sunseat.app.domain.Mode
 import com.sunseat.app.domain.NamedPlace
 import com.sunseat.app.domain.Route
