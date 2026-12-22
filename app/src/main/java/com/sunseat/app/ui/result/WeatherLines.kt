@@ -18,6 +18,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import com.sunseat.app.R
+import com.sunseat.app.ui.components.WordText
 import com.sunseat.app.domain.LegAdvice
 import com.sunseat.app.domain.TripAdvice
 import com.sunseat.app.domain.TripResult
@@ -98,7 +99,7 @@ internal fun WeatherSummaryLine(result: TripResult, weather: TripWeather, modifi
         Icon(painterResource(weather.leadingKind().iconRes()), contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(Sizes.iconMedium))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             val style = MaterialTheme.typography.bodyMedium
-            Text(stringResource(res), style = if (balanced) style.headingByWords() else style.bodyByWords(), color = scheme.onSurface)
+            WordText(stringResource(res), style = if (balanced) style.headingByWords() else style.bodyByWords(), color = scheme.onSurface)
             WeatherSource()
         }
     }
@@ -115,7 +116,7 @@ internal fun LegWeatherLine(notice: WeatherNotice, legIndex: Int) {
         verticalAlignment = Alignment.Top,
     ) {
         Icon(painterResource(notice.iconRes()), contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(Sizes.iconSmall))
-        Text(stringResource(res), style = MaterialTheme.typography.bodySmall.bodyByWords(), color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        WordText(stringResource(res), style = MaterialTheme.typography.bodySmall.bodyByWords(), color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
     }
 }
 
