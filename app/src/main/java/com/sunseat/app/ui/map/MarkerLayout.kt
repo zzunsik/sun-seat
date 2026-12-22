@@ -4,15 +4,15 @@ import com.sunseat.app.domain.LatLng
 
 /*
  * #170: 지도 표식 배치 규칙. 표식끼리 겹치면 우선순위가 낮은 쪽이 정해진 자리로 비키고, 비킬 자리가 없을 때만 숨긴다.
- * 숨기는 표식은 그 정보가 화면의 다른 곳(정보 카드·TalkBack 요약)에 남는 것만이다(#152). 두 렌더러가 같은 함수를 부르고,
+ * 숨기는 표식은 그 정보가 화면의 다른 곳(정보 카드·노선 범례 줄(#286)·TalkBack 요약)에 남는 것만이다(#152). 두 렌더러가 같은 함수를 부르고,
  * 카메라 정책(#168)의 맞춤 발자국도 이 배치 결과(비킨 자리)를 쓴다.
  */
 
 /** 출발·도착 글자 표식의 몸통 방향. 꼬리 끝은 언제나 좌표에 있다. 기본은 위(몸통이 좌표 위). */
 enum class PinSide { UP, DOWN, RIGHT, LEFT }
 
-/** 숨긴 표식의 정보가 남는 곳. [NONE]이면 숨기지 않는다. */
-enum class Fallback { NONE, INFO_CARD, TALKBACK_SUMMARY }
+/** 숨긴 표식의 정보가 남는 곳. [NONE]이면 숨기지 않는다. [LINE_LEGEND]는 지도 아래 노선 범례 줄(선택 미리보기·결과, #286). */
+enum class Fallback { NONE, INFO_CARD, TALKBACK_SUMMARY, LINE_LEGEND }
 
 /** 표식 종류(우선순위 표의 행, DESIGN 11.1). */
 internal enum class MarkKind { ORIGIN, DESTINATION, VEHICLE, SUN_RAY, CURRENT_LOCATION, STOP_LABEL, STOP }
@@ -155,6 +155,8 @@ internal fun MapState.marks(sizes: MarkSizes, project: (LatLng) -> Pair<Float, F
     val playing = routeProgress != null
     // 재생 중에는 정보 카드가 출발→도착과 지금·다음 노선을 글자로 남긴다(#152). 그 밖에는 지도 설명·경로 요약(TalkBack)이 남긴다.
     val textFallback = if (playing) Fallback.INFO_CARD else Fallback.TALKBACK_SUMMARY
+    // #286: 노선 이름표는 범례 줄이 있는 화면(선택 미리보기·결과)이면 화면의 범례에 남는다. 출발·도착 이름은 범례에 없으므로 위 값을 쓴다.
+    val labelFallback = if (!playing && lineLegend) Fallback.LINE_LEGEND else textFallback
     val out = mutableListOf<Mark>()
     fun pin(key: MarkKey, kind: MarkKind, at: LatLng, width: Float, priority: Int, fallback: Fallback) {
         val (x, y) = project(at)
@@ -191,7 +193,7 @@ internal fun MapState.marks(sizes: MarkSizes, project: (LatLng) -> Pair<Float, F
         val (x, y) = project(stop.location)
         val width = sizes.labelWidth(stop)
         out += Mark(MarkKey.StopLabel(index), MarkKind.STOP_LABEL, stop.location, x, y, labelVariants(stop.labelOnLeft, width, sizes.labelHeight, sizes.stopRadius, sizes.gap, maxPush),
-            MarkPriority.STOP_LABEL, textFallback)
+            MarkPriority.STOP_LABEL, labelFallback)
     }
     return out
 }

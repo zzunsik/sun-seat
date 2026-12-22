@@ -443,6 +443,8 @@ fun CandidatesScreen(
             // 시트를 헤더 위로 끌면 헤더가 축약 여정 바로 바뀌어 지도 뷰 크기가 바뀐다. 그 변화는 시트 이동이라 다시 맞추지 않는다(#148, sheetAtRest).
             // 헤더 축약 여부(compactHeader)는 지도 배치보다 한 프레임 먼저 바뀌므로 그것으로는 막지 못한다.
             refitOnMeasure = sheetAtRest,
+            // #286: 미리보기 시트에 노선 범례 줄이 늘 보여, 숨긴 노선 이름표의 정보가 화면에 남는다(DESIGN 11.1).
+            lineLegend = preview && request.mode == com.sunseat.app.domain.TravelMode.TRANSIT,
         ), Modifier.fillMaxSize().testTag("candidate_map").semantics {
             this[com.sunseat.app.ui.map.MapCameraRevisionKey] = camera.fits
             this[CandidateMapRouteIdsKey] = mapRoutes.ids
