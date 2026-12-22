@@ -32,7 +32,6 @@ import com.sunseat.app.ui.components.WordText
 import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
-import com.sunseat.app.ui.theme.TransitLineColors
 import com.sunseat.app.ui.theme.normalByWords
 
 /** 범례 줄의 한 탑승: 노선 이름(글자)과 그 구간의 경로 색(#286). */
@@ -55,11 +54,11 @@ internal fun legendLineName(mode: Mode, lineName: String?, modeName: String): St
     return if (mode == Mode.SUBWAY) name.ifBlank { modeName } else listOf(modeName, name).filter { it.isNotBlank() }.joinToString(" ")
 }
 
-/** 범례 점의 색: 지도 선과 같은 규칙(한 노선으로 확정되는 지하철만 공식 색, 그 밖은 [transit]). 지도 밖 UI라 화면 모드 값을 쓴다(DESIGN 2.5). */
-internal fun legendLineColor(mode: Mode, lineName: String?, transit: Color): Color {
-    if (mode != Mode.SUBWAY || lineName.isNullOrBlank()) return transit
-    return lineName.split(" / ").map { TransitLineColors.of(it.trim()) }.distinct().singleOrNull() ?: transit
-}
+/**
+ * 범례 점의 색: 바로 옆 지도에 그린 선의 색 그대로([RouteLinePolicy.lineColor], 고정 밝은 지도 값 MapRouteColors).
+ * 어두운 화면에서도 지도는 밝은 지도 색으로 그리므로, 점도 화면 모드 값이 아니라 지도 값을 쓴다(DESIGN 2.5·11.1). 한 노선으로 확정되는 지하철만 공식 색.
+ */
+internal fun legendLineColor(mode: Mode, lineName: String?): Color = RouteLinePolicy.lineColor(mode, lineName)
 
 /** 선택 경로의 탑승마다 범례 항목 하나(지도 이름표와 같은 탑승 묶음, [RouteLinePolicy.rideSteps]). 탑승이 없으면(도보만·자가용) 빈 목록. */
 @Composable
@@ -68,9 +67,8 @@ internal fun routeLineLegend(route: Route?): List<LineLegendEntry> {
     if (steps.isEmpty()) return emptyList()
     val bus = stringResource(R.string.common_bus)
     val subway = stringResource(R.string.common_subway)
-    val transit = SunSeatTheme.route.transit
     return steps.map { step ->
-        LineLegendEntry(legendLineName(step.mode, step.line, if (step.mode == Mode.SUBWAY) subway else bus), legendLineColor(step.mode, step.line, transit))
+        LineLegendEntry(legendLineName(step.mode, step.line, if (step.mode == Mode.SUBWAY) subway else bus), legendLineColor(step.mode, step.line))
     }
 }
 

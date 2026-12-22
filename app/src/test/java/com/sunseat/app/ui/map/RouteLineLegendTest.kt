@@ -107,10 +107,11 @@ class RouteLineLegendTest(private val wordJoiner: Boolean) {
 
     private val names = listOf("버스 402 / 405", "버스 7016", "3호선")
 
-    private fun fontDensity(fontScale: Float, content: @androidx.compose.runtime.Composable () -> Unit) {
+    private fun fontDensity(fontScale: Float, mapKey: Boolean? = null, content: @androidx.compose.runtime.Composable () -> Unit) {
         compose.setContent {
             val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale), LocalMapRenderer provides MapRenderer.PREVIEW) { content() }
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale), LocalMapRenderer provides MapRenderer.PREVIEW,
+                LocalMapKeyAvailable provides mapKey) { content() }
         }
     }
 
@@ -130,9 +131,9 @@ class RouteLineLegendTest(private val wordJoiner: Boolean) {
         compose.onNodeWithTag("candidates_preview_sheet").assertExists()
     }
 
-    private fun openResult(fontScale: Float = 1f, dark: Boolean = false) {
+    private fun openResult(fontScale: Float = 1f, dark: Boolean = false, mapKey: Boolean? = null) {
         val result = ResultFixtures.advisor(90.0, 30.0).advise(route, ResultFixtures.departure, SunGoal.AVOID)
-        fontDensity(fontScale) {
+        fontDensity(fontScale, mapKey) {
             SunSeatTheme(darkTheme = dark) {
                 ResultScreen(request, ResultUiState(SunGoal.AVOID, ResultFixtures.departure, result), ResultActions(), animateIn = false, zone = ResultFixtures.zone)
             }
@@ -196,7 +197,10 @@ class RouteLineLegendTest(private val wordJoiner: Boolean) {
         assertBarLabel()
         assertBarSpeech()
         val map = compose.onNode(SemanticsMatcher.keyIsDefined(MapHiddenMarksKey)).fetchSemanticsNode().config
-        map[MapHiddenMarksKey].filter { it.first == MarkKind.STOP_LABEL.name }.forEach { assertEquals(Fallback.LINE_LEGEND, it.second) }
+        val hiddenLabels = map[MapHiddenMarksKey].filter { it.first == MarkKind.STOP_LABEL.name }
+        // 헛돌지 않게: 몰린 이름표 중 하나 이상이 실제로 숨는 상태에서 본다.
+        assertTrue("a crowded stop label hides on the preview map: ${map[MapHiddenMarksKey]}", hiddenLabels.isNotEmpty())
+        hiddenLabels.forEach { assertEquals(Fallback.LINE_LEGEND, it.second) }
         if (!wordJoiner) compose.onRoot().captureRoboImage("src/test/screenshots/candidates_preview_line_legend_light.png")
     }
 
@@ -231,7 +235,39 @@ class RouteLineLegendTest(private val wordJoiner: Boolean) {
     @Test fun resultSmallScreenLargeTextDark() {
         openResult(fontScale = 1.5f, dark = true)
         assertEntriesReadable(legend(RESULT_LINE_LEGEND_TAG))
+        // 작은 화면·큰 글자: 세 이름표 중 첫 버스("402 외 1", 출발 쪽)만 남고 7016·3호선 이름표가 숨는다. 세 노선 모두 범례 줄에는 남는다.
+        val map = compose.onNode(SemanticsMatcher.keyIsDefined(MapHiddenMarksKey)).fetchSemanticsNode().config
+        val hiddenLabels = map[MapHiddenMarksKey].filter { it.first == MarkKind.STOP_LABEL.name }
+        assertEquals("7016 and 3호선 labels hide: ${map[MapHiddenMarksKey]}", 2, hiddenLabels.size)
+        hiddenLabels.forEach { assertEquals(Fallback.LINE_LEGEND, it.second) }
+        val boxes = map[MapMarkBoxesKey]
+        val shownLabel = boxes.filter { it.first == MarkKind.STOP_LABEL.name }.map { it.second }.single()
+        fun distance(a: ScreenBox, b: ScreenBox) = Math.hypot(((a.left + a.right) - (b.left + b.right)) / 2.0, ((a.top + a.bottom) - (b.top + b.bottom)) / 2.0)
+        val origin = boxes.single { it.first == MarkKind.ORIGIN.name }.second
+        val destination = boxes.single { it.first == MarkKind.DESTINATION.name }.second
+        // 남은 이름표는 출발 쪽 첫 버스 것이다(3호선 이름표는 도착 쪽). 즉 3호선 이름표는 숨었다.
+        assertTrue("the shown label $shownLabel is the first bus at the origin end ($origin, $destination)", distance(shownLabel, origin) < distance(shownLabel, destination))
         if (!wordJoiner) compose.onRoot().captureRoboImage("src/test/screenshots/result_line_legend_small_large_dark.png")
+    }
+
+    @Test fun resultMapUnavailableReadsTheLegendOnce() {
+        openResult(mapKey = false)
+        val legend = legend(RESULT_LINE_LEGEND_TAG)
+        assertEntriesReadable(legend)
+        assertEquals(MapAvailability.MISSING_KEY, compose.onNode(SemanticsMatcher.keyIsDefined(MapAvailabilityKey)).fetchSemanticsNode().config[MapAvailabilityKey])
+        // 지도 경로 요약이 없으므로 범례 줄이 노선을 한 번 읽는다.
+        compose.onNode(SemanticsMatcher("route summary") { node ->
+            node.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it.startsWith("선택 경로:") } == true
+        }).assertDoesNotExist()
+        assertFalse(legend.config.contains(SemanticsProperties.HideFromAccessibility))
+        assertEquals(listOf(NAMES), legend.config[SemanticsProperties.Text].map { it.text })
+        // 같은 노선을 두 번 읽지 않는다: 낭독되는 글 가운데 "402 / 405"는 범례 줄 한 곳에만 있다.
+        val spoken = compose.onAllNodes(SemanticsMatcher("402 spoken") { node ->
+            !node.config.contains(SemanticsProperties.HideFromAccessibility) &&
+                (node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty())
+                    .any { it.withoutWordJoiners().contains("402 / 405") }
+        }, useUnmergedTree = true).fetchSemanticsNodes()
+        assertEquals(listOf(legend.id), spoken.map { it.id })
     }
 
     @Test fun carResultHasNoLegend() {

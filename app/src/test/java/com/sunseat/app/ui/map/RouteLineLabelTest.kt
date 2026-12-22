@@ -9,10 +9,12 @@ import com.sunseat.app.ui.candidates.barLabelLine
 import com.sunseat.app.ui.candidates.barPartName
 import com.sunseat.app.ui.theme.DarkScheme
 import com.sunseat.app.ui.theme.LightScheme
+import com.sunseat.app.ui.theme.MapRouteColors
 import com.sunseat.app.ui.theme.TransitLineColors
 import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -64,13 +66,17 @@ class RouteLineLabelTest {
         assertEquals("지하철", legendLineName(Mode.SUBWAY, " ", "지하철"))
     }
 
-    @Test fun legendColorsFollowTheMapLineRule() {
-        val transit = LightScheme.primary
-        assertEquals(transit, legendLineColor(Mode.BUS, "402", transit))
-        assertEquals(TransitLineColors.of("2호선"), legendLineColor(Mode.SUBWAY, "2호선", transit))
+    @Test fun legendColorsAreTheDrawnMapLineColors() {
+        // 점은 바로 옆 지도 선과 같은 색이다: 지도는 어두운 화면에서도 밝은 지도 값(MapRouteColors)으로 그린다.
+        assertEquals(MapRouteColors.transit, legendLineColor(Mode.BUS, "402"))
+        assertNotEquals(DarkScheme.primary, legendLineColor(Mode.BUS, "402"))
+        assertEquals(TransitLineColors.of("2호선"), legendLineColor(Mode.SUBWAY, "2호선"))
         // 한 노선으로 정해지지 않으면 색을 추측하지 않는다(지도 선과 같다).
-        assertEquals(transit, legendLineColor(Mode.SUBWAY, "2호선 / 3호선", transit))
-        assertEquals(transit, legendLineColor(Mode.SUBWAY, "견본선", transit))
+        assertEquals(MapRouteColors.transit, legendLineColor(Mode.SUBWAY, "2호선 / 3호선"))
+        assertEquals(MapRouteColors.transit, legendLineColor(Mode.SUBWAY, "견본선"))
+        listOf(Mode.BUS to "402 / 405", Mode.SUBWAY to "3호선", Mode.SUBWAY to null).forEach { (mode, line) ->
+            assertEquals(RouteLinePolicy.lineColor(mode, line), legendLineColor(mode, line))
+        }
     }
 
     @Test fun lowContrastDotsGetTheOutlineRing() {
@@ -81,6 +87,9 @@ class RouteLineLabelTest {
         assertFalse(legendDotNeedsOutline(LightScheme.primary, card))
         // 어두운 면에서는 1호선이 3:1 미만이다(DESIGN 2.5).
         assertTrue(legendDotNeedsOutline(TransitLineColors.of("1호선")!!, DarkScheme.surfaceContainer))
+        // 지도 색 청록 점: 밝은 면에서는 테두리가 없고, 어두운 결과 카드 면에서는 3:1 미만이라 테두리를 두른다.
+        assertFalse(legendDotNeedsOutline(MapRouteColors.transit, LightScheme.surfaceContainer))
+        assertTrue(legendDotNeedsOutline(MapRouteColors.transit, DarkScheme.surfaceContainer))
     }
 
     @Test fun hiddenStopLabelsPointAtTheLegendOnlyWhereItIsShown() {

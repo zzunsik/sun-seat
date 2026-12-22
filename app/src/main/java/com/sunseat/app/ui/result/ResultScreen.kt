@@ -441,6 +441,9 @@ private fun ResultContent(
                 val route = com.sunseat.app.domain.Route(result.legs.map { it.leg })
                 // #286: 지도 아래 노선 범례 줄(색 점 + 노선 이름). 지도 이름표가 숨어도 각 색 구간이 어떤 노선인지 화면에 남는다(DESIGN 11.1 안 A).
                 val legend = if (request.mode == TravelMode.TRANSIT) com.sunseat.app.ui.map.routeLineLegend(route) else emptyList()
+                // 지도를 못 쓰면(키 없음·오류) 경로 요약 낭독도 없어지므로, 그때만 범례 줄이 노선을 한 번 읽는다(#286).
+                var mapUnavailable by remember { mutableStateOf(false) }
+                val onMapUnavailable = remember { { mapUnavailable = true } }
                 com.sunseat.app.ui.map.SunSeatMap(
                     com.sunseat.app.ui.map.MapState(
                         routes = listOf(route),
@@ -449,11 +452,13 @@ private fun ResultContent(
                         // #247: 글자 크기 변경(재구성) 뒤 새 지도의 첫 배율이 틀려도, 다시 잰 배율로 경로를 다시 맞춘다.
                         refitOnMeasure = true,
                         lineLegend = legend.isNotEmpty(),
+                        onUnavailable = onMapUnavailable,
                     ),
                     Modifier.fillMaxWidth().height(Sizes.mapHeight),
                 )
-                // 낭독하지 않는다: 바로 위 지도의 경로 요약("선택 경로: 버스 402 … 승차 → …")이 같은 노선을 이미 읽는다.
-                if (legend.isNotEmpty()) com.sunseat.app.ui.map.RouteLineLegend(legend, scheme.surfaceContainer, Modifier.testTag(RESULT_LINE_LEGEND_TAG))
+                // 지도를 쓸 수 있으면 낭독하지 않는다: 바로 위 지도의 경로 요약("선택 경로: 버스 402 … 승차 → …")이 같은 노선을 이미 읽는다.
+                if (legend.isNotEmpty()) com.sunseat.app.ui.map.RouteLineLegend(legend, scheme.surfaceContainer, Modifier.testTag(RESULT_LINE_LEGEND_TAG),
+                    spoken = if (mapUnavailable) legend.joinToString(" → ") { it.name } else null)
             }
         }
         result.sunPlacement?.let { placement ->
