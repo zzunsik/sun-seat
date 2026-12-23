@@ -257,10 +257,37 @@ failed_checks=()
 lt() { [ "$1" -le "$2" ] && echo 0 || echo 1; }   # a ≤ b
 
 # ---------- 공통 준비 ----------
+# #300: 앱을 열 때 뜨는 바뀐 점 대화상자(#221)는 입력 화면을 가린다. 리소스 ID(whats_new_dialog)로 찾아 뒤로 가기로 닫고
+# 결과에 한 줄 남긴다(릴리스 점검에서 대화상자가 떴다는 근거). 닫히지 않으면 input_problem에 남기고 실패한다.
+# 새 버전 알림(update_notice, #219)은 대화상자가 아니라 입력 화면 안의 한 줄이라 가리지 않는다. 처음 본 한 번만 적고 그대로 둔다.
+notice_logged=0
+start_dialog() { # 지금 화면(screen.tsv)을 본다. 대화상자를 닫았거나 없으면 0, 닫지 못했으면 1
+  if [ "$notice_logged" = 0 ] && has_id update_notice; then
+    log "   새 버전 알림(update_notice)이 입력 화면에 떠 있다. 대화상자가 아니라 그대로 둔다"; notice_logged=1
+  fi
+  has_id whats_new_dialog || return 0
+  local i
+  for i in 1 2 3; do
+    sh_ input keyevent KEYCODE_BACK; sleep 1; dump
+    has_id whats_new_dialog || { log "   바뀐 점 대화상자(${app_version:-?})를 닫았다(whats_new_dialog, 앱을 열 때)"; return 0; }
+  done
+  input_problem="바뀐 점 대화상자(whats_new_dialog)가 뒤로 가기 3번에도 닫히지 않고 남아 있었다"
+  return 1
+}
+wait_ready() { # 아이디 시간(초). wait_id와 같되 시작 대화상자를 닫으며 기다린다
+  local end=$(( SECONDS + $2 ))
+  while [ $SECONDS -lt $end ]; do
+    dump; start_dialog || return 1
+    has_id "$1" && return 0; alive || return 1; sleep 1
+  done
+  has_id whats_new_dialog && input_problem="바뀐 점 대화상자(whats_new_dialog)가 남아 있었다"
+  return 1
+}
 launch() {
   sh_ am force-stop "$PKG"
   sh_ am start -n "$ACTIVITY" >/dev/null
-  wait_id input_map 30 && wait_id journey_header 10
+  input_problem=""
+  wait_ready input_map 30 && wait_ready journey_header 10
 }
 # 검색 칸(EditText)의 글자와 포커스. 칸이 없으면 실패.
 search_box() { awk -F'\t' '$9 == "android.widget.EditText" { print $4, $5, $6, $7; f=1; exit } END { exit !f }' "$out/screen.tsv"; }
@@ -298,7 +325,9 @@ type_query() { # 검색어
 pick_place() { # 필드 라벨 검색어 고를 글자(정규식)
   local b
   input_problem=""
-  dump; b=$(awk -F'\t' -v l="$1" '$2 == l { print $4, $5, $6, $7; exit }' "$out/screen.tsv")
+  # 바뀐 점 대화상자가 입력 화면보다 늦게 뜰 수 있다(#300). 칸을 누르기 전에 한 번 더 본다.
+  dump; start_dialog || return 1
+  b=$(awk -F'\t' -v l="$1" '$2 == l { print $4, $5, $6, $7; exit }' "$out/screen.tsv")
   [ -n "$b" ] || { input_problem="입력 화면에 '$1' 칸이 없다"; return 1; }
   tap "$b"; sleep 2
   type_query "$2" || return 1
@@ -482,7 +511,7 @@ if want 6 || want 7; then
         check "$([ -z "$over" ] && echo 0 || echo 1)" "글자가 카드·패널 경계를 넘지 않는다${over:+ ($over)}"
         else check 1 "지도·정보 카드·본문·조작 패널 노드가 모두 있다"; fi
         finish "정보 카드 $(fmt "$ic"), 본문 $(fmt "$de"), 조작 패널 $(fmt "$co")"
-      else failed_checks=("햇빛 따라가기 화면에 들어가지 못했다"); finish ""; fi
+      else failed_checks=("햇빛 따라가기 화면에 들어가지 못했다${input_problem:+ ($input_problem)}"); finish ""; fi
     fi
     set_setting font_scale "$orig_font"; sleep 2
     if want 7; then
@@ -500,7 +529,7 @@ if want 6 || want 7; then
           [ -n "$b" ] && { tap "$b"; sleep 2; dump; ! has_id simulation_follow_row; check $? "따라가기를 누르면 줄이 사라진다"; }
         else check 1 "지도를 끈 뒤 따라가기 줄이 나타난다"; fi
         finish "지도 $(fmt "$mp"), 따라가기 줄 $(fmt "${fr:-}")"
-      else failed_checks=("햇빛 따라가기 화면에 들어가지 못했다"); finish ""; fi
+      else failed_checks=("햇빛 따라가기 화면에 들어가지 못했다${input_problem:+ ($input_problem)}"); finish ""; fi
     fi
   fi
 fi

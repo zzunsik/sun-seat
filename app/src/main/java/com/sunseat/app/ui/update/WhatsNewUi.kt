@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.sunseat.app.R
 import com.sunseat.app.ui.components.WordText
 import com.sunseat.app.ui.components.PrimaryButton
@@ -52,7 +53,9 @@ fun WhatsNewDialog(version: String, onDismiss: () -> Unit) {
     val scheme = SunSeatTheme.scheme
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.testTag(WHATS_NEW_DIALOG_TAG),
+        // 대화상자는 따로 창을 띄워 MainActivity 루트의 testTagsAsResourceId가 닿지 않는다. 실기기 점검 스크립트가
+        // 앱을 열 때 뜬 이 대화상자를 리소스 ID로 찾아 닫도록 여기서도 켠다(scripts/device-smoke.sh, #300).
+        modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag(WHATS_NEW_DIALOG_TAG),
         title = { Text(stringResource(R.string.whats_new_title, version), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() }) },
         text = { WhatsNewItems(stringArrayResource(array).toList()) },
         confirmButton = { PrimaryButton(onClick = onDismiss) { Text(stringResource(R.string.whats_new_close), softWrap = false) } },
