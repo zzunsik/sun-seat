@@ -49,8 +49,8 @@ android {
         targetSdk = 37
         // 릴리스 버전 규칙(AGENTS.md "릴리스"): versionName은 태그에서 v를 뺀 값, versionCode = 주 × 10000 + 중간 × 100 + 끝.
         // 두 값은 버전 올림 PR에서 함께 바꾼다. CI와 릴리스 워크플로가 scripts/release-version.mjs로 규칙·태그와 견준다.
-        versionCode = 100
-        versionName = "0.1.0"
+        versionCode = 200
+        versionName = "0.2.0"
         // 키·주소는 local.properties에서 먼저, 없으면 같은 이름의 환경 변수에서 읽는다(위 buildSetting, 릴리스 워크플로용).
         // 없으면 빈 문자열로 빌드된다(CI 포함). 지도 SDK의 네이티브 앱 키는 APK에 들어간다(패키지명·서명 키 해시로 제한).
         val mapKey = buildSetting("KAKAO_NATIVE_APP_KEY") ?: ""
