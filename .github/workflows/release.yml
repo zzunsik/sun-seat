@@ -36,6 +36,7 @@ jobs:
     outputs:
       sha: ${{ steps.tag.outputs.sha }}
       prerelease: ${{ steps.tag.outputs.prerelease }}
+      changelog: ${{ steps.changelog.outputs.text }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,6 +49,16 @@ jobs:
       - name: 태그·main·버전 확인
         id: tag
         run: bash scripts/release-gate.sh tag "$TAG" "$GITHUB_SHA" origin/main
+
+      # 버전 올림 PR에서 모은 변경 내용(changelog.d/releases/<버전>.md, #290)을 읽어 publish job에 넘긴다.
+      # 파일이 없으면(세팅만 있는 릴리스) 노트에 이 절을 넣지 않는다. 여러 줄 출력의 구분자는 실행마다 새로 만든다.
+      - name: 변경 내용 읽기
+        id: changelog
+        run: |
+          text=$(bash scripts/changelog.sh notes "$TAG")
+          [ -n "$text" ] || echo "::notice::이 버전에 모은 변경 내용이 없습니다. 자동 생성 노트만 붙입니다."
+          delimiter="changelog_$(openssl rand -hex 16)"
+          { echo "text<<$delimiter"; printf '%s\n' "$text"; echo "$delimiter"; } >> "$GITHUB_OUTPUT"
 
       # ci.yml은 main push에서도 돌아 릴리스 머지 커밋에도 ci-passed가 생긴다. 끝날 때까지 기다리고 성공이어야 한다.
       - name: 태그 커밋의 ci-passed 확인
@@ -213,6 +224,7 @@ jobs:
       PRERELEASE: ${{ needs.verify.outputs.prerelease }}
       SHA256: ${{ needs.build.outputs.sha256 }}
       CERT_SHA256: ${{ needs.build.outputs.cert-sha256 }}
+      CHANGELOG: ${{ needs.verify.outputs.changelog }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -228,13 +240,15 @@ jobs:
           echo "$SHA256  $APK_NAME" > "$APK_NAME.sha256"
           sha256sum --check "$APK_NAME.sha256"
 
-      # 릴리스 노트: 아래 설치·확인 안내 뒤에 GitHub이 앞 릴리스 이후 머지된 PR을 .github/release.yml의 라벨 묶음으로 붙인다.
+      # 릴리스 노트: 모은 변경 내용(#290)과 아래 설치·확인 안내 뒤에 GitHub이 앞 릴리스 이후 머지된 PR을 .github/release.yml의 라벨 묶음으로 붙인다.
       # 시험판(vX.Y.Z-rc.N)은 Pre-release로 표시한다. 변경 불가 릴리스라 공개 뒤에는 첨부를 바꿀 수 없다.
       # gh는 첨부가 있으면 초안으로 만들어 올린 뒤 공개하므로, 첨부가 모두 올라간 상태로만 공개된다.
       - name: GitHub Release 공개
         working-directory: ${{ runner.temp }}/dist
         run: |
-          cat > notes.md <<EOF
+          : > notes.md
+          if [ -n "$CHANGELOG" ]; then printf '## 바뀐 점\n%s\n\n' "$CHANGELOG" > notes.md; fi
+          cat >> notes.md <<EOF
           ## 설치
           아래 \`$APK_NAME\`을 받아 설치합니다. 디버그 빌드나 직접 서명한 APK가 깔린 기기는 서명이 달라 처음 한 번은 기존 앱을 지워야 합니다(저장한 설정·장소도 지워집니다).
 
