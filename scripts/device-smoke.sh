@@ -78,8 +78,9 @@ fi
 printf '%s\n' "$devices" | grep -qxF "$serial" || { echo "연결된 기기 목록에 지정한 기기가 없다(adb devices 확인)" >&2; exit 3; }
 a() { "$ADB" -s "$serial" "$@"; }
 # 공용 기기: 입력(누름·끌기·글자·키)을 보내기 전마다 앞에 있는 앱이 이 앱인지 본다. 다른 앱이 앞에 있으면 입력 없이 멈춘다(종료 코드 4).
+app_front() { "$ADB" -s "$serial" shell dumpsys activity activities 2>/dev/null | grep 'topResumedActivity' | grep -q "$PKG/"; }
 front_or_exit() {
-  "$ADB" -s "$serial" shell dumpsys activity activities 2>/dev/null | grep 'topResumedActivity' | grep -q "$PKG/" && return 0
+  app_front && return 0
   printf '다른 앱이 앞에 있어 입력을 보내지 않고 멈춘다(%s)\n' "$*" >&2
   exit 4
 }
@@ -262,6 +263,7 @@ lt() { [ "$1" -le "$2" ] && echo 0 || echo 1; }   # a ≤ b
 # 결과에 한 줄 남긴다(릴리스 점검에서 대화상자가 떴다는 근거). 닫혔는지는 읽은 화면으로만 판단한다. 닫히지 않았거나 확인하지 못했으면
 # input_problem에 남기고 실패한다. 닫힌 뒤의 덤프가 옛 화면일 수 있어, 뒤로 가기 한 번마다 화면을 세 번까지 읽고 그래도 남아 있을 때만
 # 다시 보낸다(최대 3번). 이미 닫혔는데 또 보내면 입력 화면이 받아 앱이 뒤로 물러난다. 화면을 읽지 못했을 때도 다시 보내지 않는다.
+# #302: 대화상자가 없는 화면이어도 앱이 앞에 없으면(종료되었거나 물러나 홈 화면을 읽음) 닫았다고 적지 않고 input_problem에 남긴다.
 # 새 버전 알림(update_notice, #219)은 대화상자가 아니라 입력 화면 안의 한 줄이라 가리지 않는다. 처음 본 한 번만 적고 그대로 둔다.
 notice_logged=0
 start_dialog() { # 지금 화면(screen.tsv)을 본다. 대화상자를 닫았거나 없으면 0, 닫지 못했으면 1
@@ -274,7 +276,10 @@ start_dialog() { # 지금 화면(screen.tsv)을 본다. 대화상자를 닫았�
     sh_ input keyevent KEYCODE_BACK
     for look in 1 2 3; do
       sleep 1; dump
-      screen_read && ! has_id whats_new_dialog && { log "   바뀐 점 대화상자(${app_version:-?})를 닫았다(whats_new_dialog, 앱을 열 때)"; return 0; }
+      if screen_read && ! has_id whats_new_dialog; then
+        app_front || { input_problem="바뀐 점 대화상자(whats_new_dialog)를 닫으려고 뒤로 가기를 보낸 뒤 앱이 앞에 없었다(종료되었거나 뒤로 물러남)"; return 1; }
+        log "   바뀐 점 대화상자(${app_version:-?})를 닫았다(whats_new_dialog, 앱을 열 때)"; return 0
+      fi
     done
     screen_read || { input_problem="뒤로 가기를 보낸 뒤 화면을 읽지 못해 바뀐 점 대화상자(whats_new_dialog)가 닫혔는지 확인하지 못했다"; return 1; }
   done
@@ -434,6 +439,7 @@ fi
 
 if [ $list_ok = 1 ] && { want 2 || want 4 || want 5; }; then
   begin 2 "손잡이로 끌어 완전 확장 → 카드 누름 → 미리보기 열림(#162)"
+  card=""   # 손잡이가 없으면 카드를 고르지 못한 채 결과 줄까지 간다(#302)
   dump; s=$(by_id candidates_sheet_handle)
   if [ -n "$s" ]; then
     read -r cx cy <<<"$(center "$s")"
