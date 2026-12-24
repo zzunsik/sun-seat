@@ -179,6 +179,7 @@ dp() { echo $(( $1 * 160 / density )); }   # px → dp
 px() { echo $(( $1 * density / 160 )); }   # dp → px
 
 # ---------- 화면 읽기 ----------
+screen_read() { grep -q '<hierarchy' "$out/screen.xml"; }   # 마지막 dump가 화면을 읽었는가
 # dump: 화면 노드를 $out/screen.tsv(아이디 글자 설명 x1 y1 x2 y2 enabled 클래스 focused)로 만든다.
 dump() {
   local i
@@ -186,7 +187,7 @@ dump() {
     sh_ rm -f /sdcard/sunseat-smoke.xml
     sh_ uiautomator dump /sdcard/sunseat-smoke.xml >/dev/null 2>&1
     a exec-out cat /sdcard/sunseat-smoke.xml > "$out/screen.xml" 2>/dev/null
-    grep -q '<hierarchy' "$out/screen.xml" && break
+    screen_read && break
     sleep 1
   done
   sh_ rm -f /sdcard/sunseat-smoke.xml
@@ -258,7 +259,9 @@ lt() { [ "$1" -le "$2" ] && echo 0 || echo 1; }   # a ≤ b
 
 # ---------- 공통 준비 ----------
 # #300: 앱을 열 때 뜨는 바뀐 점 대화상자(#221)는 입력 화면을 가린다. 리소스 ID(whats_new_dialog)로 찾아 뒤로 가기로 닫고
-# 결과에 한 줄 남긴다(릴리스 점검에서 대화상자가 떴다는 근거). 닫히지 않으면 input_problem에 남기고 실패한다.
+# 결과에 한 줄 남긴다(릴리스 점검에서 대화상자가 떴다는 근거). 닫혔는지는 읽은 화면으로만 판단한다. 닫히지 않았거나 확인하지 못했으면
+# input_problem에 남기고 실패한다. 닫힌 뒤의 덤프가 옛 화면일 수 있어, 뒤로 가기 한 번마다 화면을 세 번까지 읽고 그래도 남아 있을 때만
+# 다시 보낸다(최대 3번). 이미 닫혔는데 또 보내면 입력 화면이 받아 앱이 뒤로 물러난다. 화면을 읽지 못했을 때도 다시 보내지 않는다.
 # 새 버전 알림(update_notice, #219)은 대화상자가 아니라 입력 화면 안의 한 줄이라 가리지 않는다. 처음 본 한 번만 적고 그대로 둔다.
 notice_logged=0
 start_dialog() { # 지금 화면(screen.tsv)을 본다. 대화상자를 닫았거나 없으면 0, 닫지 못했으면 1
@@ -266,10 +269,14 @@ start_dialog() { # 지금 화면(screen.tsv)을 본다. 대화상자를 닫았�
     log "   새 버전 알림(update_notice)이 입력 화면에 떠 있다. 대화상자가 아니라 그대로 둔다"; notice_logged=1
   fi
   has_id whats_new_dialog || return 0
-  local i
-  for i in 1 2 3; do
-    sh_ input keyevent KEYCODE_BACK; sleep 1; dump
-    has_id whats_new_dialog || { log "   바뀐 점 대화상자(${app_version:-?})를 닫았다(whats_new_dialog, 앱을 열 때)"; return 0; }
+  local back look
+  for back in 1 2 3; do
+    sh_ input keyevent KEYCODE_BACK
+    for look in 1 2 3; do
+      sleep 1; dump
+      screen_read && ! has_id whats_new_dialog && { log "   바뀐 점 대화상자(${app_version:-?})를 닫았다(whats_new_dialog, 앱을 열 때)"; return 0; }
+    done
+    screen_read || { input_problem="뒤로 가기를 보낸 뒤 화면을 읽지 못해 바뀐 점 대화상자(whats_new_dialog)가 닫혔는지 확인하지 못했다"; return 1; }
   done
   input_problem="바뀐 점 대화상자(whats_new_dialog)가 뒤로 가기 3번에도 닫히지 않고 남아 있었다"
   return 1
@@ -280,7 +287,6 @@ wait_ready() { # 아이디 시간(초). wait_id와 같되 시작 대화상자를
     dump; start_dialog || return 1
     has_id "$1" && return 0; alive || return 1; sleep 1
   done
-  has_id whats_new_dialog && input_problem="바뀐 점 대화상자(whats_new_dialog)가 남아 있었다"
   return 1
 }
 launch() {
