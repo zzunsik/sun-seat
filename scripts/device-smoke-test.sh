@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/device-smoke.sh 자체 테스트(#225). 기기 없이 가짜 adb로 인자 해석, 흐름 시작 전 단계(설치·버전 확인), 준비 단계의 누름·검색어 입력(#251 #266)을 본다.
+# scripts/device-smoke.sh 자체 테스트(#225). 기기 없이 가짜 adb로 인자 해석, 흐름 시작 전 단계(설치·버전 확인), 준비 단계의 누름·검색어 입력(#251 #266), 앱을 열 때 뜨는 대화상자(#300)를 본다.
 # 흐름 판정은 실기기·에뮬레이터에서만 확인한다(docs/device-smoke.md).
 # 사용법: bash scripts/device-smoke-test.sh
 set -uo pipefail
@@ -14,6 +14,11 @@ trap 'rm -rf "$work"' EXIT
 # 검색 칸(#266): `input text`로 받은 글자를 $FAKE_FIELD에 이어 적고, 화면 덤프의 __TYPED__를 그 글자로 바꾼다. 누름은 칸을 비우고
 # (새 검색 화면), KEYCODE_DEL 하나가 한 글자를 지운다. FAKE_TRUNCATE=<n>이면 처음 n번의 `input text`는 앞 4글자만 들어간다(잘림 흉내).
 # FAKE_RESULTS_NEED_FULL=1이면 칸 글자가 검색어 전체일 때만 data-result 줄(검색 결과)을 보여 준다.
+# 시작 대화상자(#300): FAKE_DIALOG_SCREEN(대화상자 화면 XML)을 주면 FAKE_DIALOG_AFTER(기본 1)번째 화면 덤프부터 그 화면을 준다.
+# KEYCODE_BACK을 받으면 닫히고 다시 뜨지 않는다. FAKE_DIALOG_STUCK=1이면 닫히지 않는다.
+# 대화상자가 없을 때 받은 KEYCODE_BACK은 실제 앱처럼 앱을 뒤로 물린다: 홈 화면이 앞에 오고 덤프에도 홈 화면만 나온다. 앱을 다시 열면 돌아온다.
+# FAKE_DIALOG_STALE=<n>이면 닫힌 뒤에도 덤프 n번은 옛 대화상자 화면을 준다. FAKE_BLANK_AFTER_BACK=<n>이면 첫 KEYCODE_BACK 뒤 덤프 n번이
+# 비어 있다(스크립트는 화면 한 번을 읽을 때 덤프를 6번까지 다시 뜬다). FAKE_PID를 주면 앱 프로세스가 있는 것으로 답한다(기본은 없음).
 cat > "$work/adb" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$FAKE_LOG"
@@ -33,17 +38,36 @@ case "$*" in
   "shell dumpsys package com.sunseat.app")
     flags="HAS_CODE ALLOW_BACKUP"; [ "${FAKE_DEBUGGABLE:-0}" = 1 ] && flags="DEBUGGABLE HAS_CODE ALLOW_BACKUP"
     printf '    versionCode=200 minSdk=26 targetSdk=37\n    versionName=%s\n    flags=[ %s ]\n' "${FAKE_VERSION:-0.2.0}" "$flags" ;;
-  "shell dumpsys activity activities") echo "  topResumedActivity=ActivityRecord{1 u0 com.sunseat.app/.MainActivity t1}" ;;
+  "shell am start "*) rm -f "$FAKE_FIELD.left" ;;
+  "shell pidof "*) echo "${FAKE_PID:-}" ;;
+  "shell dumpsys activity activities")
+    if [ -f "$FAKE_FIELD.left" ]; then echo "  topResumedActivity=ActivityRecord{2 u0 com.android.launcher3/.Launcher t2}"
+    else echo "  topResumedActivity=ActivityRecord{1 u0 com.sunseat.app/.MainActivity t1}"; fi ;;
   "shell input tap "*) : > "$FAKE_FIELD" ;;
   "shell input text "*)
     typed="$*"; typed=${typed#shell input text }; typed=${typed//%s/ }
     used=$(cat "$FAKE_FIELD.cut" 2>/dev/null || echo 0)
     if [ "$used" -lt "${FAKE_TRUNCATE:-0}" ]; then typed=${typed:0:4}; echo $((used + 1)) > "$FAKE_FIELD.cut"; fi
     printf '%s' "$(cat "$FAKE_FIELD")$typed" > "$FAKE_FIELD" ;;
+  "shell input keyevent KEYCODE_BACK")
+    dumps=$(cat "$FAKE_FIELD.dumps" 2>/dev/null || echo 0)
+    [ -f "$FAKE_FIELD.back" ] || echo "$dumps" > "$FAKE_FIELD.back"
+    if [ -n "${FAKE_DIALOG_SCREEN:-}" ] && [ "$dumps" -ge "${FAKE_DIALOG_AFTER:-1}" ] && [ ! -f "$FAKE_FIELD.closed" ]; then
+      [ "${FAKE_DIALOG_STUCK:-0}" = 1 ] || echo "$dumps" > "$FAKE_FIELD.closed"
+    else : > "$FAKE_FIELD.left"; fi ;;
   "shell input keyevent "*KEYCODE_DEL*)
     field=$(cat "$FAKE_FIELD"); for k in $*; do [ "$k" = KEYCODE_DEL ] && field=${field%?}; done
     printf '%s' "$field" > "$FAKE_FIELD" ;;
   "exec-out cat /sdcard/sunseat-smoke.xml")
+    dumps=$(( $(cat "$FAKE_FIELD.dumps" 2>/dev/null || echo 0) + 1 )); echo "$dumps" > "$FAKE_FIELD.dumps"
+    [ -f "$FAKE_FIELD.back" ] && [ $(( dumps - $(cat "$FAKE_FIELD.back") )) -le "${FAKE_BLANK_AFTER_BACK:-0}" ] && exit 0
+    if [ -f "$FAKE_FIELD.left" ]; then
+      echo '<hierarchy rotation="0"><node index="0" text="" resource-id="launcher" content-desc="" enabled="true" bounds="[0,0][1080,2400]" /></hierarchy>'; exit 0
+    fi
+    if [ -n "${FAKE_DIALOG_SCREEN:-}" ] && [ "$dumps" -ge "${FAKE_DIALOG_AFTER:-1}" ] &&
+      { [ ! -f "$FAKE_FIELD.closed" ] || [ $(( dumps - $(cat "$FAKE_FIELD.closed") )) -le "${FAKE_DIALOG_STALE:-0}" ]; }; then
+      cat "$FAKE_DIALOG_SCREEN"; exit 0
+    fi
     [ -n "${FAKE_SCREEN:-}" ] || exit 0
     field=$(cat "$FAKE_FIELD")
     if [ "${FAKE_RESULTS_NEED_FULL:-0}" = 1 ] && [ "$field" != "Seoul Station" ] && [ "$field" != "Gangnam Station" ]; then
@@ -62,7 +86,7 @@ run() {
   local envs=()
   while [ $# -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done
   shift
-  : > "$work/adb.log"; : > "$work/field"; rm -f "$work/field.cut"
+  : > "$work/adb.log"; : > "$work/field"; rm -f "$work/field.cut" "$work/field.dumps" "$work/field.closed" "$work/field.back" "$work/field.left"
   env ADB="$work/adb" FAKE_LOG="$work/adb.log" FAKE_FIELD="$work/field" ANDROID_SERIAL= SMOKE_LOCK_DIR= SMOKE_OUT= ${envs[@]+"${envs[@]}"} \
     bash "$script" -o "$work/out" "$@" >"$work/stdout" 2>"$work/stderr"
   local got=$?
@@ -124,6 +148,71 @@ for loc in en_US.UTF-8 ko_KR.UTF-8 C; do
   if [ "$taps" = "$want_taps" ]; then echo "ok   준비 단계($loc): 서울역을 고른 뒤 '출발'이 아닌 '도착' 칸을 누른다"
   else echo "FAIL 준비 단계($loc): 누른 좌표 [$taps] (기대 [$want_taps])"; fails=$((fails + 1)); fi
 done
+# #300: 시작 대화상자가 없으면 지금과 같다. 뒤로 가기를 보내지 않고(입력 화면에서 보내면 앱이 닫힌다) 대화상자 줄도 없다.
+if ! grep -qF KEYCODE_BACK "$work/adb.log" && ! grep -qF "대화상자" "$work/stdout"; then echo "ok   시작 대화상자가 없으면 뒤로 가기를 보내지 않고 대화상자 줄을 적지 않는다"
+else echo "FAIL 시작 대화상자 없음: 뒤로 가기를 보냈거나 대화상자 줄을 적었다"; grep -F "대화상자" "$work/stdout" | sed 's/^/    /'; fails=$((fails + 1)); fi
+
+# #300: 바뀐 점이 있는 버전으로 올린 뒤 처음 열면 바뀐 점 대화상자(#221)가 입력 화면을 가린다. uiautomator는 앞에 뜬 대화상자 창만
+# 읽으므로 그동안 input_map이 없다. 리소스 ID로 찾아 뒤로 가기로 닫고, 결과에 한 줄 남긴 뒤 준비를 이어 간다.
+cat > "$work/whats-new.xml" <<'XML'
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0"><node index="0" text="" resource-id="whats_new_dialog" content-desc="" enabled="true" bounds="[60,600][1020,1700]"><node index="0" text="0.2.0에서 바뀐 점" resource-id="" content-desc="" enabled="true" bounds="[120,660][960,740]" /><node index="1" text="닫기" resource-id="" class="android.widget.Button" content-desc="" enabled="true" bounds="[760,1560][960,1660]" /></node></hierarchy>
+XML
+backs() { grep -c 'input keyevent KEYCODE_BACK$' "$work/adb.log"; }
+# 아래 대화상자 검사의 결과는 기다린 시간이 아니라 덤프 횟수로 정해지므로 sleep을 짧은 것으로 바꿔 돌린다.
+mkdir "$work/fast"; printf '#!/bin/sh\nexec /bin/sleep 0.05\n' > "$work/fast/sleep"; chmod +x "$work/fast/sleep"
+dialog_case() { # 설명 FAKE_DIALOG_AFTER
+  run "시작 대화상자($1): 준비 단계를 지나 흐름 1까지 간다" 1 "" PATH="$work/fast:$PATH" FAKE_SCREEN="$work/screen.xml" FAKE_DIALOG_SCREEN="$work/whats-new.xml" FAKE_DIALOG_AFTER="$2" -- --flows 1
+  taps=$(grep -o 'input tap [0-9]* [0-9]*' "$work/adb.log" | cut -d' ' -f3,4 | paste -sd, -)
+  if ! grep -qF "[FAIL] 준비" "$work/stdout" && [ "$taps" = "$want_taps" ]; then echo "ok   시작 대화상자($1): 닫은 뒤 서울역 → 강남역을 넣는다"
+  else echo "FAIL 시작 대화상자($1): 누른 좌표 [$taps] (기대 [$want_taps]), 준비 줄:"; grep -F "준비" "$work/stdout" | sed 's/^/    /'; fails=$((fails + 1)); fi
+  if [ "$(grep -cF "바뀐 점 대화상자(0.2.0)를 닫았다" "$work/stdout")" = 1 ] && [ "$(backs)" = 1 ]; then echo "ok   시작 대화상자($1): 뒤로 가기 한 번으로 닫고 결과에 한 줄 남긴다"
+  else echo "FAIL 시작 대화상자($1): 뒤로 가기 $(backs)번, 닫은 줄 $(grep -cF "바뀐 점 대화상자(0.2.0)를 닫았다" "$work/stdout")개(기대 1, 1)"; fails=$((fails + 1)); fi
+}
+dialog_case "앱을 열자마자" 1
+# 입력 화면이 먼저 그려진 뒤 대화상자가 뜨는 경우: 입력 화면 덤프 두 번(input_map, journey_header) 뒤, 출발 칸을 누르기 전에 뜬다.
+dialog_case "입력 화면 뒤에 늦게" 3
+
+run "시작 대화상자가 닫히지 않으면 준비 실패" 1 "" PATH="$work/fast:$PATH" FAKE_SCREEN="$work/screen.xml" FAKE_DIALOG_SCREEN="$work/whats-new.xml" FAKE_DIALOG_STUCK=1 -- --flows 1
+if grep -F "[FAIL] 준비" "$work/stdout" | grep -qF "바뀐 점 대화상자(whats_new_dialog)가" && grep -F "[FAIL] 준비" "$work/stdout" | grep -qF "남아 있었다"; then
+  echo "ok   시작 대화상자가 닫히지 않으면 준비 실패 줄에 대화상자가 남아 있었다고 적는다"
+else echo "FAIL 시작 대화상자 닫기 실패: 준비 실패 줄에 대화상자 이유가 없다"; grep -F "[FAIL]" "$work/stdout" | sed 's/^/    /'; fails=$((fails + 1)); fi
+if [ "$(backs)" = 3 ] && ! grep -q 'input tap' "$work/adb.log" && ! grep -qF "를 닫았다" "$work/stdout"; then echo "ok   시작 대화상자가 닫히지 않으면 뒤로 가기 3번 뒤 칸을 누르지 않고 멈춘다"
+else echo "FAIL 시작 대화상자 닫기 실패: 뒤로 가기 $(backs)번(기대 3), 누름 $(grep -c 'input tap' "$work/adb.log")번(기대 0)"; fails=$((fails + 1)); fi
+
+# 뒤로 가기를 보낸 뒤의 덤프가 늦거나(닫혔는데 옛 대화상자 화면) 비어 있을 때(PR #301 검증 지적). 바로 다시 보낸 뒤로 가기는 입력 화면에
+# 들어가 앱이 물러나고, 읽지 못한 화면을 닫힌 것으로 보면 릴리스 점검에 틀린 줄이 남는다.
+reread_case() { # 설명 뒤로-가기-수 닫은-줄-수 준비-실패-이유(빈 값이면 준비 통과) [환경 변수=값 ...]
+  local name=$1 want_backs=$2 want_closed=$3 reason=$4 closed line good=1; shift 4
+  run "$name" 1 "" PATH="$work/fast:$PATH" FAKE_SCREEN="$work/screen.xml" FAKE_DIALOG_SCREEN="$work/whats-new.xml" "$@" -- --flows 1
+  taps=$(grep -o 'input tap [0-9]* [0-9]*' "$work/adb.log" | cut -d' ' -f3,4 | paste -sd, -)
+  closed=$(grep -cF "바뀐 점 대화상자(0.2.0)를 닫았다" "$work/stdout"); line=$(grep -F "[FAIL] 준비" "$work/stdout")
+  [ "$(backs)" = "$want_backs" ] && [ "$closed" = "$want_closed" ] || good=0
+  if [ -z "$reason" ]; then [ -z "$line" ] && [ "$taps" = "$want_taps" ] || good=0
+  else [ -z "$taps" ] || good=0; case "$line" in *"$reason"*) ;; *) good=0 ;; esac; fi
+  if [ $good = 1 ]; then echo "ok   $name: 뒤로 가기 ${want_backs}번, 닫은 줄 ${want_closed}개, 준비 $([ -z "$reason" ] && echo 통과 || echo '실패 줄에 이유')"
+  else
+    echo "FAIL $name: 뒤로 가기 $(backs)번(기대 $want_backs), 닫은 줄 ${closed}개(기대 $want_closed), 누른 좌표 [$taps], 준비 실패 줄 [$line] (기대 [${reason:-없음}])"
+    fails=$((fails + 1))
+  fi
+}
+reread_case "닫힌 뒤 옛 덤프가 한 번 더 나온다" 1 1 "" FAKE_DIALOG_STALE=1
+reread_case "닫힌 뒤 옛 덤프가 두 번 더 나온다" 1 1 "" FAKE_DIALOG_STALE=2
+reread_case "늦게 뜬 대화상자가 닫힌 뒤 옛 덤프가 한 번 더 나온다" 1 1 "" FAKE_DIALOG_AFTER=3 FAKE_DIALOG_STALE=1
+reread_case "닫힌 뒤 화면을 한 번 읽지 못한다" 1 1 "" FAKE_BLANK_AFTER_BACK=6 FAKE_PID=4321
+reread_case "대화상자가 닫히지 않고 화면도 읽지 못한다" 1 0 "바뀐 점 대화상자(whats_new_dialog)가 닫혔는지 확인하지 못했다" FAKE_DIALOG_STUCK=1 FAKE_BLANK_AFTER_BACK=99
+reread_case "대화상자가 닫히지 않고 화면을 한 번 읽지 못한다" 3 0 "바뀐 점 대화상자(whats_new_dialog)가 뒤로 가기 3번에도 닫히지 않고 남아 있었다" FAKE_DIALOG_STUCK=1 FAKE_BLANK_AFTER_BACK=6
+# 위 검사가 기대는 가짜 앱 확인: 옛 덤프가 끝없이 나와 닫힌 뒤에 다시 보낸 뒤로 가기는 입력 화면이 받는다. 앱이 물러나 준비가 실패해야 한다.
+run "입력 화면이 뒤로 가기를 받는다" 1 "" PATH="$work/fast:$PATH" FAKE_SCREEN="$work/screen.xml" FAKE_DIALOG_SCREEN="$work/whats-new.xml" FAKE_DIALOG_STALE=99 -- --flows 1
+if [ "$(backs)" = 2 ] && [ -f "$work/field.left" ] && grep -qF "[FAIL] 준비" "$work/stdout" && ! grep -q 'input tap' "$work/adb.log"; then echo "ok   입력 화면이 뒤로 가기를 받으면 앱이 물러나 준비가 실패한다"
+else echo "FAIL 입력 화면이 받은 뒤로 가기: 뒤로 가기 $(backs)번(기대 2), 누름 $(grep -c 'input tap' "$work/adb.log")번(기대 0), 준비 줄:"; grep -F "준비" "$work/stdout" | sed 's/^/    /'; fails=$((fails + 1)); fi
+
+# 새 버전 알림(#219)은 입력 화면 안의 한 줄이라 가리지 않는다. 닫지 않고(뒤로 가기 없음) 떠 있었다고 한 번만 적는다.
+sed 's#</hierarchy>#<node index="9" text="새 버전 0.2.1이 나왔어요" resource-id="update_notice" content-desc="" enabled="true" bounds="[0,1200][1080,1260]" /></hierarchy>#' "$work/screen.xml" > "$work/notice.xml"
+run "새 버전 알림이 떠 있어도 준비 단계를 지난다" 1 "" FAKE_SCREEN="$work/notice.xml" -- --flows 1
+taps=$(grep -o 'input tap [0-9]* [0-9]*' "$work/adb.log" | cut -d' ' -f3,4 | paste -sd, -)
+if [ "$taps" = "$want_taps" ] && [ "$(backs)" = 0 ] && [ "$(grep -cF "새 버전 알림(update_notice)" "$work/stdout")" = 1 ]; then
+  echo "ok   새 버전 알림은 닫지 않고 한 번만 적는다"
+else echo "FAIL 새 버전 알림: 누른 좌표 [$taps], 뒤로 가기 $(backs)번(기대 0), 알림 줄 $(grep -cF "새 버전 알림(update_notice)" "$work/stdout")개(기대 1)"; fails=$((fails + 1)); fi
 # 위 검사는 macOS awk에서만 고치기 전 판을 잡는다. Linux(CI)의 awk는 로캘과 상관없이 바이트로 비교해 그대로 통과하므로,
 # 어느 OS에서든 LC_ALL=C 고정이 빠지면 실패하게 한다: 첫 awk 호출보다 앞에서 내보내야 한다.
 lc_line=$(grep -n '^export LC_ALL=C$' "$script" | head -1 | cut -d: -f1)
