@@ -264,8 +264,18 @@ lt() { [ "$1" -le "$2" ] && echo 0 || echo 1; }   # a ≤ b
 # input_problem에 남기고 실패한다. 닫힌 뒤의 덤프가 옛 화면일 수 있어, 뒤로 가기 한 번마다 화면을 세 번까지 읽고 그래도 남아 있을 때만
 # 다시 보낸다(최대 3번). 이미 닫혔는데 또 보내면 입력 화면이 받아 앱이 뒤로 물러난다. 화면을 읽지 못했을 때도 다시 보내지 않는다.
 # #302: 대화상자가 없는 화면이어도 앱이 앞에 없으면(종료되었거나 물러나 홈 화면을 읽음) 닫았다고 적지 않고 input_problem에 남긴다.
+# #305: 앞 앱 조회가 비면 다시 조회하고, 끝내 읽지 못하면 앱이 앞에 없었다고 하지 않고 확인하지 못했다고 남긴다.
 # 새 버전 알림(update_notice, #219)은 대화상자가 아니라 입력 화면 안의 한 줄이라 가리지 않는다. 처음 본 한 번만 적고 그대로 둔다.
 notice_logged=0
+front_state() { # 이 앱이 앞이면 0, 다른 앱이 앞이면 1, 세 번 조회해도 앞 앱을 읽지 못하면 2. 입력을 보내기 전 확인(front_or_exit)에는 쓰지 않는다
+  local look line
+  for look in 1 2 3; do
+    [ $look = 1 ] || sleep 1
+    line=$(sh_ dumpsys activity activities 2>/dev/null | grep 'topResumedActivity.*/')
+    case "$line" in *"$PKG/"*) return 0 ;; ?*) return 1 ;; esac
+  done
+  return 2
+}
 start_dialog() { # 지금 화면(screen.tsv)을 본다. 대화상자를 닫았거나 없으면 0, 닫지 못했으면 1
   if [ "$notice_logged" = 0 ] && has_id update_notice; then
     log "   새 버전 알림(update_notice)이 입력 화면에 떠 있다. 대화상자가 아니라 그대로 둔다"; notice_logged=1
@@ -277,7 +287,11 @@ start_dialog() { # 지금 화면(screen.tsv)을 본다. 대화상자를 닫았�
     for look in 1 2 3; do
       sleep 1; dump
       if screen_read && ! has_id whats_new_dialog; then
-        app_front || { input_problem="바뀐 점 대화상자(whats_new_dialog)를 닫으려고 뒤로 가기를 보낸 뒤 앱이 앞에 없었다(종료되었거나 뒤로 물러남)"; return 1; }
+        front_state
+        case $? in
+          1) input_problem="바뀐 점 대화상자(whats_new_dialog)를 닫으려고 뒤로 가기를 보낸 뒤 앱이 앞에 없었다(종료되었거나 뒤로 물러남)"; return 1 ;;
+          2) input_problem="바뀐 점 대화상자(whats_new_dialog)를 닫으려고 뒤로 가기를 보낸 뒤 앞 앱을 확인하지 못했다(3번 조회해도 읽지 못함)"; return 1 ;;
+        esac
         log "   바뀐 점 대화상자(${app_version:-?})를 닫았다(whats_new_dialog, 앱을 열 때)"; return 0
       fi
     done
@@ -493,8 +507,10 @@ if want 6 || want 7; then
     sim_ok=0
     current=6
     if to_list; then
-      card=$(pick_card); tap "$(by_id candidate_time_$card)"
-      if wait_id preview_seat 8; then
+      card=$(pick_card); t=$(by_id candidate_time_$card)
+      # 누를 카드가 없으면 이유를 남기고 흐름 6·7을 실패로 적는다(#305). 빈 좌표로 tap을 부르면 스크립트가 끝난다.
+      if [ -z "$t" ]; then input_problem="후보 목록에서 누를 카드(candidate_time_$card)를 찾지 못했다"
+      elif tap "$t"; wait_id preview_seat 8; then
         tap "$(by_id preview_seat)"
         # 결과의 햇빛 따라가기 진입 행(#226): 제목·보조 문구가 한 노드로 묶여 글자 대신 id로 찾는다.
         if wait_id result_simulation_entry 15; then
