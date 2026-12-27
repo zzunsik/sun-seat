@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/device-smoke.sh 자체 테스트(#225). 기기 없이 가짜 adb로 인자 해석, 흐름 시작 전 단계(설치·버전 확인), 준비 단계의 누름·검색어 입력(#251 #266), 앱을 열 때 뜨는 대화상자(#300), 실패했을 때 남는 줄(#302)을 본다.
+# scripts/device-smoke.sh 자체 테스트(#225). 기기 없이 가짜 adb로 인자 해석, 흐름 시작 전 단계(설치·버전 확인), 준비 단계의 누름·검색어 입력(#251 #266), 앱을 열 때 뜨는 대화상자(#300), 실패했을 때 남는 줄(#302), 기기에서 읽은 값이 비었을 때(#305)를 본다.
 # 흐름의 통과 판정은 실기기·에뮬레이터에서만 확인한다(docs/device-smoke.md).
 # 사용법: bash scripts/device-smoke-test.sh
 set -uo pipefail
@@ -20,6 +20,8 @@ trap 'rm -rf "$work"' EXIT
 # FAKE_DIALOG_STALE=<n>이면 닫힌 뒤에도 덤프 n번은 옛 대화상자 화면을 준다. FAKE_BLANK_AFTER_BACK=<n>이면 첫 KEYCODE_BACK 뒤 덤프 n번이
 # 비어 있다(스크립트는 화면 한 번을 읽을 때 덤프를 6번까지 다시 뜬다). FAKE_PID를 주면 앱 프로세스가 있는 것으로 답한다(기본은 없음).
 # FAKE_EXIT_ON_BACK=1이면 대화상자가 받은 KEYCODE_BACK에도 앱이 종료되어 홈 화면이 앞에 온다(#302).
+# 앞 앱 조회(#305): FAKE_FRONT_EMPTY=<n>이면 처음 n번의 조회가 빈 값이고, FAKE_FRONT_OTHER=1이면 그 뒤 조회에 다른 앱이 나온다.
+# 시작 대화상자를 주는 실행에서는 첫 KEYCODE_BACK 뒤의 조회부터 센다.
 cat > "$work/adb" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$FAKE_LOG"
@@ -42,6 +44,11 @@ case "$*" in
   "shell am start "*) rm -f "$FAKE_FIELD.left" ;;
   "shell pidof "*) echo "${FAKE_PID:-}" ;;
   "shell dumpsys activity activities")
+    if [ -z "${FAKE_DIALOG_SCREEN:-}" ] || [ -f "$FAKE_FIELD.back" ]; then
+      asked=$(( $(cat "$FAKE_FIELD.front" 2>/dev/null || echo 0) + 1 )); echo "$asked" > "$FAKE_FIELD.front"
+      [ "$asked" -le "${FAKE_FRONT_EMPTY:-0}" ] && exit 0
+      [ "${FAKE_FRONT_OTHER:-0}" = 1 ] && { echo "  topResumedActivity=ActivityRecord{3 u0 com.example.other/.MainActivity t3}"; exit 0; }
+    fi
     if [ -f "$FAKE_FIELD.left" ]; then echo "  topResumedActivity=ActivityRecord{2 u0 com.android.launcher3/.Launcher t2}"
     else echo "  topResumedActivity=ActivityRecord{1 u0 com.sunseat.app/.MainActivity t1}"; fi ;;
   "shell input tap "*) : > "$FAKE_FIELD" ;;
@@ -88,7 +95,7 @@ run() {
   local envs=()
   while [ $# -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done
   shift
-  : > "$work/adb.log"; : > "$work/field"; rm -f "$work/field.cut" "$work/field.dumps" "$work/field.closed" "$work/field.back" "$work/field.left"
+  : > "$work/adb.log"; : > "$work/field"; rm -f "$work/field.cut" "$work/field.dumps" "$work/field.closed" "$work/field.back" "$work/field.left" "$work/field.front"
   env ADB="$work/adb" FAKE_LOG="$work/adb.log" FAKE_FIELD="$work/field" ANDROID_SERIAL= SMOKE_LOCK_DIR= SMOKE_OUT= ${envs[@]+"${envs[@]}"} \
     bash "$script" -o "$work/out" "$@" >"$work/stdout" 2>"$work/stderr"
   local got=$?
@@ -206,6 +213,18 @@ reread_case "대화상자가 닫히지 않고 화면을 한 번 읽지 못한다
 # #302: 대화상자가 없는 화면을 읽었어도 앱이 앞에 없으면(홈 화면) 닫았다고 적지 않고, 준비 실패 줄에 앱이 앞에 없었다고 적는다.
 reread_case "닫힌 뒤 옛 덤프가 계속 나와 다시 보낸 뒤로 가기에 앱이 물러난다" 2 0 "앱이 앞에 없었다" FAKE_DIALOG_STALE=99
 reread_case "뒤로 가기 직후 앱이 종료되어 홈 화면이 나온다" 1 0 "앱이 앞에 없었다" FAKE_EXIT_ON_BACK=1
+# #305: 앞 앱 조회가 비면 다시 조회한다. 끝내 읽지 못하면 앱이 앞에 없었다고 하지 않고 확인하지 못했다고 적는다.
+reread_case "닫힌 뒤 앞 앱 조회가 한 번 빈다" 1 1 "" FAKE_FRONT_EMPTY=1
+reread_case "닫힌 뒤 앞 앱 조회가 끝까지 빈다" 1 0 "앞 앱을 확인하지 못했다" FAKE_FRONT_EMPTY=99
+if ! grep -qF "앱이 앞에 없었다" "$work/stdout"; then echo "ok   앞 앱 조회가 끝까지 비면 앱이 앞에 없었다고 적지 않는다"
+else echo "FAIL 앞 앱 조회가 끝까지 빈다: 읽지 못했는데 앱이 앞에 없었다고 적었다"; fails=$((fails + 1)); fi
+reread_case "닫힌 뒤 다른 앱이 앞에 있다" 1 0 "앱이 앞에 없었다" FAKE_FRONT_OTHER=1
+reread_case "닫힌 뒤 앞 앱 조회가 한 번 비고 다음에 다른 앱이 나온다" 1 0 "앱이 앞에 없었다" FAKE_FRONT_EMPTY=1 FAKE_FRONT_OTHER=1
+# 입력을 보내기 전 확인은 다시 조회하지 않는다. 다른 앱이 앞에 있거나 앞 앱을 읽지 못하면 누르지 않고 종료 코드 4로 멈춘다.
+run "다른 앱이 앞에 있으면 입력 전에 멈춘다" 4 "다른 앱이 앞에 있어 입력을 보내지 않고 멈춘다" PATH="$work/fast:$PATH" FAKE_SCREEN="$work/screen.xml" FAKE_FRONT_OTHER=1 -- --flows 1
+never_sent "다른 앱이 앞에 있으면 누르지 않는다" "input tap"
+run "입력 전 앞 앱 조회가 한 번이라도 비면 멈춘다" 4 "입력을 보내지 않고 멈춘다" PATH="$work/fast:$PATH" FAKE_SCREEN="$work/screen.xml" FAKE_FRONT_EMPTY=1 -- --flows 1
+never_sent "입력 전 앞 앱 조회가 비면 누르지 않는다" "input tap"
 # 위 검사가 기대는 가짜 앱 확인: 옛 덤프가 끝없이 나와 닫힌 뒤에 다시 보낸 뒤로 가기는 입력 화면이 받는다. 앱이 물러나 준비가 실패해야 한다.
 run "입력 화면이 뒤로 가기를 받는다" 1 "" PATH="$work/fast:$PATH" FAKE_SCREEN="$work/screen.xml" FAKE_DIALOG_SCREEN="$work/whats-new.xml" FAKE_DIALOG_STALE=99 -- --flows 1
 if [ "$(backs)" = 2 ] && [ -f "$work/field.left" ] && grep -qF "[FAIL] 준비" "$work/stdout" && ! grep -q 'input tap' "$work/adb.log"; then echo "ok   입력 화면이 뒤로 가기를 받으면 앱이 물러나 준비가 실패한다"
@@ -228,6 +247,24 @@ no_handle_case() { # 흐름 목록
 }
 no_handle_case 2
 no_handle_case 2,4,5
+
+# #305: 후보 카드(candidate_0)는 있는데 시각 노드(candidate_time_<n>)가 없는 화면(screen.xml). 흐름 6·7은 누를 카드가 없다는 이유로 실패하고 흐름 8과 요약까지 간다.
+run "카드 시각 노드가 없는 화면(--flows 6,7,8)" 1 "" PATH="$work/fast:$PATH" FAKE_SCREEN="$work/screen.xml" -- --flows 6,7,8
+good=1
+for f in 6 7; do grep "^\[FAIL\] 흐름 $f — " "$work/stdout" | grep -qF "누를 카드(candidate_time_0)를 찾지 못했다" || good=0; done
+grep -qxF "[FAIL] 흐름 8 — 검색 화면에 '지도에서 선택'이 보인다" "$work/stdout" || good=0   # 가짜 화면에 없는 노드. 여기까지 왔으면 흐름 8이 돌았다
+for f in 6 7 8; do grep -qxF "흐름 $f: FAIL" "$work/stdout" || good=0; done
+grep -qF "unbound variable" "$work/stderr" && good=0
+if [ $good = 1 ]; then echo "ok   카드 시각 노드가 없으면 흐름 6·7에 이유를 적고 흐름 8과 요약까지 간다"
+else
+  echo "FAIL 카드 시각 노드가 없는 화면: 흐름 6·7의 이유, 흐름 8, 요약 중 빠진 것이 있다"
+  grep -E '^(\[FAIL\]|흐름 )' "$work/stdout" | sed 's/^/    /'; sed 's/^/    stderr: /' "$work/stderr"; fails=$((fails + 1))
+fi
+# 시각 노드가 있으면 지금처럼 그 노드를 누른다(그 뒤 화면은 가짜 화면에 없어 흐름 6은 실패한다).
+sed 's#</hierarchy>#<node index="8" text="35분" resource-id="candidate_time_0" content-desc="" enabled="true" bounds="[0,1720][200,1780]" /></hierarchy>#' "$work/screen.xml" > "$work/card-time.xml"
+run "카드 시각 노드가 있는 화면(--flows 6)" 1 "" PATH="$work/fast:$PATH" FAKE_SCREEN="$work/card-time.xml" -- --flows 6
+if grep -q 'input tap 100 1750$' "$work/adb.log" && ! grep -qF "누를 카드" "$work/stdout"; then echo "ok   카드 시각 노드가 있으면 그 노드를 누른다"
+else echo "FAIL 카드 시각 노드가 있는 화면: 시각 노드(100 1750)를 누르지 않았거나 누를 카드가 없다고 적었다"; fails=$((fails + 1)); fi
 
 # 새 버전 알림(#219)은 입력 화면 안의 한 줄이라 가리지 않는다. 닫지 않고(뒤로 가기 없음) 떠 있었다고 한 번만 적는다.
 sed 's#</hierarchy>#<node index="9" text="새 버전 0.2.1이 나왔어요" resource-id="update_notice" content-desc="" enabled="true" bounds="[0,1200][1080,1260]" /></hierarchy>#' "$work/screen.xml" > "$work/notice.xml"
