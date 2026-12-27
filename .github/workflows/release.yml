@@ -81,7 +81,8 @@ jobs:
   build:
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 의존성 받기 상한 25분(scripts/release-deps.sh)에 준비와 서명 빌드·검사(보통 5분 안팎)를 더한 시간보다 길게 둔다.
+    timeout-minutes: 45
     permissions:
       contents: read
     # 서명 시크릿과 운영 게이트웨이 주소는 환경 release에만 있다(배포 규칙: 태그 v*).
@@ -134,6 +135,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-disabled: true
+
+      # 캐시를 끄므로 의존성을 매번 새로 받는다. 저장소 연결이 잠깐 안 될 때 릴리스가 막히지 않게 서명 전에 미리 받고,
+      # 네트워크 실패만 간격을 두고 다시 시도한다(#309). 이 단계에는 시크릿을 넘기지 않는다(스크립트도 확인한다).
+      # 서명 없는 assembleRelease를 그대로 돌린다. 태스크가 실행 중에 받는 것(플러그인·aapt2·lint·AAR)까지 빠짐없이 받는 방법이다.
+      # 받은 파일은 이 job의 GRADLE_USER_HOME에 남아 아래 서명 빌드가 쓴다. 빌드 결과는 남기지 않는다(빌드 캐시 끔, 산출물 삭제).
+      - name: 의존성 미리 받기(서명 없음, 네트워크 실패만 재시도)
+        run: bash scripts/release-deps.sh ./gradlew assembleRelease --no-build-cache --no-configuration-cache --no-daemon --console=plain
+
+      - name: 미리 받기의 빌드 산출물 지우기
+        run: rm -rf app/build build .gradle
 
       # 키스토어는 작업 폴더 밖(RUNNER_TEMP)에 소유자만 읽을 수 있게 둔다. 마지막 단계에서 지운다.
       - name: 키스토어 풀기

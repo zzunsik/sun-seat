@@ -178,6 +178,10 @@ jobs:
       - name: 릴리스 태그 확인 자체 테스트
         run: bash scripts/release-gate-test.sh
 
+      # 릴리스 의존성 미리 받기의 재시도 판단(#309). 가짜 명령과 가짜 시계로 돌아 네트워크를 쓰거나 기다리지 않는다.
+      - name: 릴리스 의존성 받기 자체 테스트
+        run: bash scripts/release-deps-test.sh
+
       # 릴리스 전 점검(#225)에 쓰는 실기기 점검 스크립트의 인자 해석·설치·버전 확인. 가짜 adb로 돌고 기기는 쓰지 않는다.
       - name: 실기기 점검 스크립트 자체 테스트
         run: bash scripts/device-smoke-test.sh
