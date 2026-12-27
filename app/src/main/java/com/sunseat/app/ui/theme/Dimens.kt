@@ -22,6 +22,18 @@ object Spacing {
 
 /** 부품 크기 토큰. docs/DESIGN.md 4 */
 object Sizes {
+    val tileSelectedBorder = 2.dp
+    val tileBorder = 1.dp
+    val purposeTile = 56.dp
+    val sunBand = 6.dp
+    val sunBandGap = Spacing.xs
+    val sliderTrack = 14.dp
+    val sliderTrackRadius = 7.dp
+    val sliderThumbWidth = 5.dp
+    val sliderThumbHeight = 26.dp
+    val sliderThumbRadius = 3.dp
+    val exposureBar = 10.dp
+    val playButton = 64.dp
     val routeBar = 8.dp
     val routeBarGap = 2.dp
     val timelineNode = 12.dp
@@ -42,7 +54,7 @@ object Sizes {
 
     /** 범주 탭 최소 높이와 선택 밑줄 두께(DESIGN 4.2, 12.2) */
     val tabHeight = 48.dp
-    val tabIndicator = 3.dp
+    val tabCapsule = 36.dp
     val mapMarker = 32.dp
     /** 지도 경로선(논리 dp, docs/DESIGN.md 4.2·11.1). 선택 = 속 4 + 양쪽 테두리 1 */
     val mapRouteSelected = 6.dp
@@ -89,6 +101,9 @@ object Sizes {
     val capsuleElevation = 8.dp
     val hairline = 1.dp
 
+    /** 공유 이미지 카드 폭(#223, DESIGN 12.4). 높이는 내용을 따른다 */
+    val shareCard = 360.dp
+
     /** 알약 안쪽 세로 여백과 아이콘-글자 간격 */
     val pillVertical = 6.dp
     val pillGap = 6.dp
@@ -129,9 +144,9 @@ object Sizes {
 internal val SunSeatShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 /** 떠 있는 컨트롤과 알약 */

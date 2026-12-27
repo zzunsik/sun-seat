@@ -4,6 +4,9 @@ import androidx.compose.ui.res.stringResource
 import com.sunseat.app.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,6 +20,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -38,6 +48,12 @@ import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
 import kotlin.math.cos
 import kotlin.math.sin
+
+/**
+ * 테스트가 도식 글자(좌우 이름·노출 알약·추천 라벨)의 줄바꿈 결과를 받는 곳. 도식은 낭독을 한 문장으로 바꾸므로(`clearAndSetSemantics`)
+ * 이 글자들은 의미 트리에 없다(#243). 앱에서는 null이다.
+ */
+internal val LocalDiagramTextLayout = staticCompositionLocalOf<((TextLayoutResult) -> Unit)?> { null }
 
 /** 해가 주로 있는 곳. */
 enum class DiagramSun { LEFT, RIGHT, AHEAD }
@@ -73,19 +89,90 @@ fun SeatSunDiagram(
     } + (recommended?.let { if (it == Side.LEFT) stringResource(R.string.diagram_recommend_left) else stringResource(R.string.diagram_recommend_right) } ?: "")
     val desc = baseDesc + (if (bus) stringResource(R.string.seat_diagram_bus) else "") +
         (spot?.let { stringResource(R.string.seat_diagram_spot, stringResource(if (it.side == Side.LEFT) R.string.common_left else R.string.common_right), stringResource(when (it.zone) { SeatZone.FRONT_MIDDLE -> R.string.seat_front_middle; SeatZone.MIDDLE_REAR -> R.string.seat_middle_rear; else -> R.string.common_recommend })) } ?: "")
-    Row(
-        modifier
-            .fillMaxWidth()
-            .height(Sizes.diagramHeight)
-            .clearAndSetSemantics { contentDescription = desc },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.m),
-    ) {
-        SideLabel(stringResource(R.string.common_left), states.first, recommended == Side.LEFT, alignEnd = true, modifier = Modifier.weight(1f))
-        Vehicle(sun, states, recommended, car, Modifier.width(Sizes.vehicleWidth).fillMaxHeight(), sunVisible, bus, spot)
-        SideLabel(stringResource(R.string.common_right), states.second, recommended == Side.RIGHT, alignEnd = false, modifier = Modifier.weight(1f))
+    val sunLabel = stringResource(R.string.common_sun)
+    val shadeLabel = stringResource(R.string.common_shade)
+    val similarLabel = stringResource(R.string.common_similar)
+    val recommendLabel = stringResource(R.string.common_recommend)
+    val leftName = stringResource(R.string.common_left)
+    val rightName = stringResource(R.string.common_right)
+    val measurer = rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.labelMedium
+    val nameStyle = MaterialTheme.typography.titleMedium
+    val density = LocalDensity.current
+    // 측정은 Row 바깥에서 한다: Row는 높이를 내용에 맞추려고 intrinsic을 묻는데, BoxWithConstraints는 intrinsic을 지원하지 않는다.
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        fun width(text: String, style: TextStyle) = with(density) { measurer.measure(text, style, softWrap = false).size.width.toDp() }
+        // 측정 폭(px → dp)과 weight 분배의 반올림 오차로 딱 맞는 폭에서 다시 꺾이지 않도록 1dp 여유를 둔다.
+        fun fitsIn(column: Dp, text: String, extra: Dp, style: TextStyle = labelStyle) = width(text, style) + extra <= column - 1.dp
+        val sideColumn = (maxWidth - Sizes.vehicleWidth - Spacing.m * 2) / 2
+        // 옆 라벨은 한 어절이라 한 줄로 둔다. 아이콘을 빼도(가장 좁은 꼴) 차량 옆 칸에 하나라도 안 들어가면 라벨을 도식 아래로 옮긴다(#252).
+        fun stateFits(state: SideState) = when (state) {
+            SideState.SUN -> fitsIn(sideColumn, sunLabel, exposurePillTextChrome())
+            SideState.SHADE -> fitsIn(sideColumn, shadeLabel, exposurePillTextChrome())
+            SideState.SIMILAR -> fitsIn(sideColumn, similarLabel, 0.dp)
+        }
+        val stacked = !(fitsIn(sideColumn, leftName, 0.dp, nameStyle) && fitsIn(sideColumn, rightName, 0.dp, nameStyle) &&
+            stateFits(states.first) && stateFits(states.second) &&
+            (recommended == null || fitsIn(sideColumn, recommendLabel, RecommendPaddingH * 2)))
+        // 아래 두 칸은 320dp에서 약 120dp라 글자 2배(Android 최대)에서도 라벨 한 어절이 들어간다. 그보다 좁은 칸은 더 옮길 곳이 없어
+        // 어절 안에서라도 줄을 바꿔 잘리지 않게 둔다(DESIGN 4.4).
+        val column = if (stacked) (maxWidth - StackedColumnGap) / 2 else sideColumn
+        val sunIcon = fitsIn(column, sunLabel, exposurePillIconChrome())
+        val shadeIcon = fitsIn(column, shadeLabel, exposurePillIconChrome())
+        // 한 도식 안에서 아이콘 규칙이 섞이지 않게, 알약 아이콘이 하나라도 빠지면 추천 체크도 뺀다.
+        val icons = LabelIcons(
+            sun = sunIcon,
+            shade = shadeIcon,
+            recommend = sunIcon && shadeIcon && fitsIn(column, recommendLabel, RecommendIconChrome),
+        )
+        val semantics = Modifier.clearAndSetSemantics { contentDescription = desc }
+        if (stacked) {
+            // 좁은 화면·큰 글자: 차량을 가운데 두고 좌우 라벨을 그 아래 두 칸에 둔다. 칸은 차량 가운데 선을 기준으로 나뉘고
+            // 라벨은 차량 쪽(왼쪽 칸은 오른쪽 끝, 오른쪽 칸은 왼쪽 끝)에 붙여 어느 쪽 좌석인지 이어 읽게 한다(DESIGN 4.4 재배치).
+            Column(
+                Modifier.fillMaxWidth().then(semantics),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(Spacing.m),
+            ) {
+                Vehicle(sun, states, recommended, car, Modifier.width(Sizes.vehicleWidth).height(Sizes.diagramHeight), sunVisible, bus, spot)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(StackedColumnGap)) {
+                    SideLabel(leftName, states.first, recommended == Side.LEFT, alignEnd = true, icons, modifier = Modifier.weight(1f))
+                    SideLabel(rightName, states.second, recommended == Side.RIGHT, alignEnd = false, icons, modifier = Modifier.weight(1f))
+                }
+            }
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    // 큰 글자에서 옆 라벨이 148dp를 넘으면 도식이 내용 높이만큼 늘어난다(DESIGN 4.4 재배치, #243). 그 전에는 추천 라벨이 눌려 잘렸다.
+                    .heightIn(min = Sizes.diagramHeight)
+                    .height(IntrinsicSize.Min)
+                    .then(semantics),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+            ) {
+                SideLabel(leftName, states.first, recommended == Side.LEFT, alignEnd = true, icons, modifier = Modifier.weight(1f))
+                Vehicle(sun, states, recommended, car, Modifier.width(Sizes.vehicleWidth).fillMaxHeight(), sunVisible, bus, spot)
+                SideLabel(rightName, states.second, recommended == Side.RIGHT, alignEnd = false, icons, modifier = Modifier.weight(1f))
+            }
+        }
     }
 }
+
+/**
+ * 도식 옆 라벨(노출 알약·추천)에 아이콘을 둘지. 라벨은 단어 중간에서 꺾지 않는다(DESIGN 4.4, #243):
+ * 글자(`labelMedium` 한 줄)와 아이콘·여백이 옆 칸 폭에 함께 들어가지 않으면(320dp·1.5배) 아이콘을 빼고 글자만 둔다.
+ * 해·그늘은 알약 위 큰 아이콘과 알약 색·글자로, 추천은 테두리 캡슐과 글자·좌석 테두리로 여전히 구분된다.
+ */
+private class LabelIcons(val sun: Boolean, val shade: Boolean, val recommend: Boolean)
+
+/** 라벨을 도식 아래로 옮겼을 때 좌우 칸 사이. 칸 안 세로 간격(`Spacing.s`)보다 넓혀 "왼쪽 오른쪽"이 한 줄 글처럼 이어 읽히지 않게 한다(#252 디자인 리뷰). */
+private val StackedColumnGap = Spacing.l
+
+/** 추천 라벨 좌우 여백. */
+private val RecommendPaddingH = Spacing.s
+/** 추천 라벨에서 글자 외 폭: 체크 아이콘 + 간격 + 좌우 여백(그리는 값과 같은 상수). */
+private val RecommendIconChrome = Sizes.iconSmall + Spacing.xs + RecommendPaddingH * 2
 
 private enum class SideState { SUN, SHADE, SIMILAR }
 
@@ -96,9 +183,11 @@ private fun DiagramSun.state(side: Side): SideState = when (this) {
 }
 
 @Composable
-private fun SideLabel(side: String, state: SideState, recommended: Boolean, alignEnd: Boolean, modifier: Modifier = Modifier) {
+private fun SideLabel(side: String, state: SideState, recommended: Boolean, alignEnd: Boolean, icons: LabelIcons, modifier: Modifier = Modifier) {
     val c = SunSeatTheme.colors
     val scheme = SunSeatTheme.scheme
+    val probe = LocalDiagramTextLayout.current
+    val onTextLayout: (TextLayoutResult) -> Unit = { probe?.invoke(it) }
     Column(
         modifier,
         horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
@@ -109,22 +198,26 @@ private fun SideLabel(side: String, state: SideState, recommended: Boolean, alig
             SideState.SHADE -> Icon(SunSeatIcons.Shade, contentDescription = null, tint = c.shade, modifier = Modifier.size(Sizes.iconLarge))
             SideState.SIMILAR -> Unit
         }
-        Text(side, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+        Text(side, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface, onTextLayout = onTextLayout)
         when (state) {
-            SideState.SUN -> ExposurePill(Exposure.Sun, stringResource(R.string.common_sun))
-            SideState.SHADE -> ExposurePill(Exposure.Shade, stringResource(R.string.common_shade))
-            SideState.SIMILAR -> Text(stringResource(R.string.common_similar), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+            SideState.SUN -> ExposurePill(Exposure.Sun, stringResource(R.string.common_sun), showIcon = icons.sun, onTextLayout = onTextLayout)
+            SideState.SHADE -> ExposurePill(Exposure.Shade, stringResource(R.string.common_shade), showIcon = icons.shade, onTextLayout = onTextLayout)
+            SideState.SIMILAR -> Text(stringResource(R.string.common_similar), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, onTextLayout = onTextLayout)
         }
         if (recommended) {
             Row(
                 Modifier
                     .border(Sizes.hairline * 2, scheme.onSurface, CapsuleShape)
-                    .padding(horizontal = Spacing.s, vertical = Sizes.pillVertical / 2),
+                    .padding(
+                        horizontal = RecommendPaddingH,
+                        // 체크를 뺀 좁은 경우에는 글자가 테두리에 붙지 않게 알약과 같은 세로 여백을 준다(#243).
+                        vertical = if (icons.recommend) Sizes.pillVertical / 2 else Sizes.pillVertical,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
-                Icon(painterResource(R.drawable.ic_ms_check), contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(Sizes.iconSmall))
-                Text(stringResource(R.string.common_recommend), style = MaterialTheme.typography.labelMedium, color = scheme.onSurface)
+                if (icons.recommend) Icon(painterResource(R.drawable.ic_ms_check), contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(Sizes.iconSmall))
+                Text(stringResource(R.string.common_recommend), style = MaterialTheme.typography.labelMedium, color = scheme.onSurface, onTextLayout = onTextLayout)
             }
         }
     }

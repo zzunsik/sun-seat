@@ -10,7 +10,7 @@
 | 모듈 | `:app` 단일 모듈, 패키지 `com.sunseat.app` |
 | AGP / Gradle | 9.5.1 / 9.9.1 (wrapper) |
 | Kotlin | 2.4.21 (AGP 내장 Kotlin, Compose 컴파일러 플러그인) |
-| SDK | compileSdk·targetSdk 37, minSdk 26 |
+| SDK | compileSdk 37.2, targetSdk 37, minSdk 26 |
 | JDK | 빌드 JDK 25(LTS), 바이트코드 대상 Java 21 |
 | 시작 화면 | `androidx.core:core-splashscreen` |
 

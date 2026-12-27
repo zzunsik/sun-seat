@@ -3,6 +3,7 @@ name: CI
 on:
   pull_request:
     # edited·labeled·unlabeled: PR 본문의 예외 표기나 test-change-approved 라벨이 바뀌면 test-guard를 다시 판정한다(#117).
+    # changelog도 라벨로 판정한다(#290).
     # ci-passed 하나가 현재 커밋의 모든 job 결과를 대신하므로 이때도 build를 포함한 전체 CI를 다시 돌린다.
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   push:
@@ -33,7 +34,7 @@ jobs:
 
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # API 키 없이 빌드한다. local.properties는 만들지 않는다.
       - name: Build
@@ -141,7 +142,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -177,11 +178,57 @@ jobs:
       - name: 릴리스 태그 확인 자체 테스트
         run: bash scripts/release-gate-test.sh
 
+      # 릴리스 전 점검(#225)에 쓰는 실기기 점검 스크립트의 인자 해석·설치·버전 확인. 가짜 adb로 돌고 기기는 쓰지 않는다.
+      - name: 실기기 점검 스크립트 자체 테스트
+        run: bash scripts/device-smoke-test.sh
+
+  # 식별 정보 검사(#290, AGENTS.md "식별 정보 검사"). 공개해도 되는 패턴만 보므로 시크릿이 필요 없고 포크 PR에서도 돈다.
+  # 로그도 공개되므로 찾은 값은 찍지 않고 `파일:줄`만 찍는다. pre-push 훅의 자체 테스트도 여기서 돌린다.
+  pii-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 식별 정보 검사 자체 테스트
+        run: bash scripts/pii-scan-test.sh
+
+      - name: pre-push 훅 자체 테스트
+        run: bash scripts/pre-push-test.sh
+
+      - name: 식별 정보 검사
+        run: bash scripts/pii-scan.sh
+
+  # 기능·버그 PR에 변경 내용 조각(changelog.d/)이 있는지, 릴리스 PR에 모으지 않은 조각이 없는지 본다(#290, changelog.d/README.md).
+  # 라벨은 env로만 넘긴다. push에서는 자체 테스트만 돈다.
+  changelog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: 변경 내용 조각 스크립트 자체 테스트
+        run: bash scripts/changelog-test.sh
+
+      - name: 변경 내용 조각 검사
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: bash scripts/changelog.sh check "$BASE_SHA" "$HEAD_SHA"
+
   # 머지 판단용 단일 검사. develop·main ruleset이 이 검사 하나를 필수로 건다(AGENTS.md "저장소 설정").
   # job을 추가하면 needs에 함께 넣는다.
   ci-passed:
     if: always()
-    needs: [build, test-guard, api-worker, release-version]
+    needs: [build, test-guard, api-worker, release-version, pii-scan, changelog]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

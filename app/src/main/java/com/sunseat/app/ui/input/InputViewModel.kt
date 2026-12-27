@@ -97,6 +97,8 @@ data class InputUiState(
     @param:StringRes val recentMessageRes: Int? = null,
     val favorites: List<com.sunseat.app.data.favorites.Favorite> = emptyList(),
     @param:StringRes val favoriteMessageRes: Int? = null,
+    /** 자주 가는 경로(#222). 첫 화면에 칩으로 보인다. */
+    val savedRoutes: List<com.sunseat.app.data.routes.SavedRoute> = emptyList(),
 ) {
     val sameEndpoints: Boolean get() = origin != null && destination != null && origin.place.location == destination.place.location
     val canSubmit: Boolean get() = origin != null && destination != null && !sameEndpoints && !locating
@@ -128,6 +130,7 @@ class InputViewModel(
     private val recentRepository: com.sunseat.app.data.recent.RecentPlacesRepository? = null,
     private val favoriteRepository: com.sunseat.app.data.favorites.FavoritesRepository? = null,
     private val reverseGeocode: com.sunseat.app.data.place.ReverseGeocodeApi? = null,
+    savedRoutes: kotlinx.coroutines.flow.Flow<List<com.sunseat.app.data.routes.SavedRoute>> = kotlinx.coroutines.flow.emptyFlow(),
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(InputUiState())
@@ -142,6 +145,7 @@ class InputViewModel(
         favoriteRepository?.let { repository ->
             viewModelScope.launch { repository.favorites.collect { saved -> _state.update { it.copy(favorites = saved) } } }
         }
+        viewModelScope.launch { savedRoutes.collect { saved -> _state.update { it.copy(savedRoutes = saved) } } }
         viewModelScope.launch {
             settings.collect { defaults ->
                 _state.update { it.copy(goal = if (goalChosen) it.goal else defaults.goal, mode = if (modeChosen) it.mode else defaults.mode) }
@@ -299,6 +303,29 @@ class InputViewModel(
     }
 
     fun chooseFavorite(favorite: com.sunseat.app.data.favorites.Favorite) = choosePlace(favorite.asPlace())
+
+    /**
+     * 저장한 경로(#222)로 입력을 채우고 바로 조회한다. 출발 시각은 지금이다.
+     * 출발이 고정 장소면 조회할 요청을 돌려준다. 같은 조건을 다시 눌러도 한 번 더 조회한다.
+     * 현재 위치 출발이면 출발을 비우고 null을 돌려준다. 부르는 쪽이 위치를 새로 받으면 자동 조회가 이어진다.
+     */
+    fun chooseSavedRoute(route: com.sunseat.app.data.routes.SavedRoute): TripRequest? {
+        closeSearch()
+        locationGeneration++
+        locationJob?.cancel()
+        pendingLocationPermission = false
+        locationPurpose = LocationPurpose.ORIGIN
+        modeChosen = true
+        goalChosen = true
+        _state.update { it.copy(
+            origin = route.origin?.let { origin -> Endpoint(origin.asNamedPlace()) },
+            destination = Endpoint(route.destination.asNamedPlace()),
+            mode = route.mode, goal = route.goal, departure = null,
+            locating = false, mapLocating = false, locationMessageRes = null, locationAction = null,
+        ) }
+        if (route.fromCurrentLocation) { lastAutomaticRequest = null; return null }
+        return buildRequest()?.also { lastAutomaticRequest = it }
+    }
     fun toggleFavorite(place: Place) {
         val repository = favoriteRepository ?: return
         viewModelScope.launch {

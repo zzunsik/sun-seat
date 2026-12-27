@@ -40,6 +40,18 @@ data class MapState(
     val unavailableMessage: Int? = null,
     /** 카메라 모드·맞춤 횟수가 바뀌면 알린다(#141: 사용자가 옮긴 뒤 "지도 맞춤"). */
     val onCameraStatus: ((CameraStatus) -> Unit)? = null,
+    /**
+     * #247: 맞춘 뒤 뷰 크기·배율·표식 크기(글자 크기)가 바뀌면 다시 맞춘다([refitCamera]). 결과 화면 지도(#247)와
+     * 후보 목록·입력·햇빛 따라가기 지도(#255)가 켠다. 정책이 맞춘 카메라(Fitted)와 따라가기의 차량 둘레(Following, 배율·뷰 크기가 바뀔 때만, #277)만
+     * 바로잡으므로 사용자가 옮긴 지도·가운데 두기는 그대로다.
+     * 지도 선택(#85)은 핀을 가운데 두는 지도라 맞춤이 없어 끈 채로 둔다.
+     */
+    val refitOnMeasure: Boolean = false,
+    /**
+     * #286: 이 지도와 같은 화면에 노선 범례 줄([RouteLineLegend])이 늘 보인다. 선택 미리보기·자리 결과가 켠다.
+     * 켜면 숨긴 승차·환승 이름표의 정보가 남는 곳이 TalkBack 요약이 아니라 화면의 범례다([Fallback.LINE_LEGEND], DESIGN 11.1).
+     */
+    val lineLegend: Boolean = false,
 )
 
 /** A new sequence requests one camera move, even when the coordinate is unchanged. */
@@ -126,6 +138,11 @@ internal fun MapState.coveredByVehicle(at: LatLng, markerPx: Float, distancePx: 
  * 두 렌더러가 같은 클래스를 쓴다. [camera]·[shouldFit]·[labelMargins]는 #146 이전부터 쓰던 판정 이름을 그대로 둔 얇은 어댑터다.
  */
 internal class MapFitPolicy {
+    private companion object {
+        /** #247: 맞춤 요청 하나 뒤에 근거가 바뀌어 다시 맞추는 최대 횟수. */
+        const val MAX_REFITS = 3
+    }
+
     /** 맞춤 판단에 마지막으로 쓴 상태. 맞출 수 없는 동안(fitEnabled 거짓·좌표 없음)에는 바꾸지 않아 그동안의 요청이 남는다. */
     private var previous: MapState? = null
     private var lastPadding: MapPadding? = null
@@ -133,6 +150,9 @@ internal class MapFitPolicy {
     private var lastFollow: LatLng? = null
     private var lastCenter: MapFocus? = null
     private var lastFocus: MapFocus? = null
+    /** #247: 마지막 정책 맞춤의 근거와, 그 뒤 근거가 바뀌어 다시 맞춘 횟수. */
+    private var fitBasis: FitBasis? = null
+    private var refits = 0
 
     var mode: CameraMode = CameraMode.Unset
         private set
@@ -148,7 +168,14 @@ internal class MapFitPolicy {
         private set
 
     /** 지도를 사용자가 직접 움직였다(SDK 제스처, 테스트 지도 끌기). */
-    fun gesture() { mode = cameraAction(mode, CameraRequest.Gesture).second }
+    fun gesture() { mode = cameraAction(mode, CameraRequest.Gesture).second; requested = null }
+
+    /**
+     * #277: 마지막으로 옮기라고 돌려준 카메라. 카카오 지도는 `moveCamera` 직후에도 한동안 `cameraPosition`으로 앞 카메라를 돌려준다
+     * (에뮬레이터 로그: 따라가기 시작이 줌 14로 맞춘 23ms 뒤 재생 프레임이 읽은 줌은 앞 카메라의 15). 그 값으로 가운데만 옮기면(FollowTo, 지금 줌 유지)
+     * 맞춘 줌이 앞 줌으로 덮였다. 카메라는 정책이 돌려준 이동과 사용자 제스처로만 바뀌므로, 제스처 전까지는 이 값을 지금 카메라로 본다.
+     */
+    private var requested: CameraPosition? = null
 
     /** [state]의 변화로 생긴 요청. 따라가기·가운데 요청을 맞춤 요청보다 먼저 둔다(따라가는 동안 맞춤은 하지 않는다). */
     fun requests(state: MapState): List<CameraRequest> {
@@ -182,11 +209,11 @@ internal class MapFitPolicy {
 
     /**
      * 렌더러용: [state]의 요청을 차례로 정책에 넣어 마지막으로 옮길 카메라를 돌려준다(없으면 null). 뷰 크기를 모르면 요청을 꺼내지 않고 다음으로 미룬다.
-     * [input]의 `current`는 지금 카메라이며, 앞 요청이 옮긴 카메라로 이어 받는다.
+     * [input]의 `current`는 지금 카메라이며, 앞 요청이 옮긴 카메라로 이어 받는다. 제스처 전까지는 이 정책이 마지막으로 돌려준 이동이 지금 카메라다(#277, [requested]).
      */
     fun update(state: MapState, input: CameraInput): CameraPosition? {
         if (!input.viewport.ready) return null
-        var current = input.current
+        var current = requested ?: input.current
         var moved: CameraPosition? = null
         for (request in requests(state)) {
             val (action, _) = cameraAction(mode, request)
@@ -194,10 +221,21 @@ internal class MapFitPolicy {
             mode = decision.mode
             decision.move?.let { move ->
                 current = move; moved = move
-                if (action == CameraAction.FIT) { if (request != CameraRequest.Fit(FitReason.INITIAL)) fits++; labelMargins = true }
-                if (action == CameraAction.FRAME_FOLLOW) labelMargins = false
+                if (action == CameraAction.FIT) { if (request != CameraRequest.Fit(FitReason.INITIAL)) fits++; labelMargins = true; fitBasis = input.fitBasis; refits = 0 }
+                if (action == CameraAction.FRAME_FOLLOW) { labelMargins = false; fitBasis = input.followBasis; refits = 0 }
             }
         }
+        // #247: 요청이 없어도 맞춘 근거(뷰 크기·배율·발자국)가 바뀌었으면 다시 맞춘다. 맞춤 횟수(fits)에는 넣지 않는다(화면이 요청한 맞춤이 아니다).
+        // 잴 때마다 값이 흔들려 끝없이 옮기지 않게 맞춤 요청 하나에 [MAX_REFITS]번까지만 한다.
+        // #277: 따라가는 중에는 재생 프레임마다 가운데 옮기기(FollowTo)가 있어 이동이 없을 때를 기다릴 수 없으므로, 그 이동 뒤에도 배율을 본다.
+        if ((moved == null || mode == CameraMode.Following) && state.refitOnMeasure && state.fitEnabled && refits < MAX_REFITS) {
+            val refit = refitCamera(mode, fitBasis, input.copy(current = current, followTarget = state.followTarget, fitAround = state.fitAround))
+            if (mode is CameraMode.Fitted) fitBasis = input.fitBasis
+            // 따라가기 근거는 맞춘 배율에 묶어 둔다: 잴 때마다 생기는 작은 차이가 쌓여 가운데가 흔들리지 않게 달라졌을 때만 바꾼다.
+            if (mode == CameraMode.Following && fitBasis?.sameAs(input.followBasis) != true) fitBasis = input.followBasis
+            if (refit != null) { refits++; moved = refit }
+        }
+        moved?.let { requested = it }
         return moved
     }
 
@@ -252,6 +290,8 @@ internal val MapHiddenMarksKey = androidx.compose.ui.semantics.SemanticsProperty
 internal val MapAvailabilityKey = androidx.compose.ui.semantics.SemanticsPropertyKey<MapAvailability>("MapAvailability")
 /** 카메라 정책의 보이는 영역(px, 지도 뷰 기준, 테스트 관측용, #168). */
 internal val MapVisibleAreaKey = androidx.compose.ui.semantics.SemanticsPropertyKey<ScreenBox>("MapVisibleArea")
+/** 화면이 지도에 다시 맞춤([MapState.refitOnMeasure])을 켰는지(#255, 테스트 관측용). 카카오 지도의 첫 배율 오차는 테스트 지도에 없어 화면 테스트가 이 값으로 본다. */
+internal val MapRefitOnMeasureKey = androidx.compose.ui.semantics.SemanticsPropertyKey<Boolean>("MapRefitOnMeasure")
 
 /**
  * 카메라 맞춤 틀(px). 지도 여백 [top]·[bottom]·[left]·[right]와 네 변에 같이 들어가는 맞춤 [inset]. [side]는 이름표가 없을 때의 좌우 여백이다.

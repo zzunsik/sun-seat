@@ -114,7 +114,7 @@ internal fun NativeMap(state: MapState, modifier: Modifier = Modifier, keyAvaila
     }
     Box(modifier) {
         androidx.compose.runtime.key(session) {
-            AndroidView(factory = { session.view }, modifier = Modifier.fillMaxSize(), update = { if (ready && !failed) { session.destinationReport = { reportDestination(it) }; session.update(state, density.density) } })
+            AndroidView(factory = { session.host }, modifier = Modifier.fillMaxSize(), update = { if (ready && !failed) { session.destinationReport = { reportDestination(it) }; session.update(state, density.density) } })
         }
         if (failed) {
             androidx.compose.runtime.LaunchedEffect(Unit) { report(MapAvailability.ERROR); latest.onUnavailable() }
@@ -170,6 +170,8 @@ private fun LatLng.sdk(): com.kakao.vectormap.LatLng = com.kakao.vectormap.LatLn
 private class MapSession(context: Context, private val ink: Int, private val surface: Int, private val sun: Int, private val metrics: MapMetrics) {
     private val typeface = runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, R.font.pretendard_variable) }.getOrNull()
     val view = MapView(context).apply { setFinishManually(true) }
+    /** #227: 지도 위에서 시작한 끌기·확대를 부모 스크롤(자리 결과)이 가로채지 않게 지도 뷰를 감싼다. */
+    val host = MapGestureHost(context).apply { addView(view, android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT)) }
     var map: KakaoMap? = null
     var closed = false
         private set
@@ -247,7 +249,17 @@ private class MapSession(context: Context, private val ink: Int, private val sur
         if (geometry == null) {
             target.setOnCameraMoveStartListener { _, type -> if (type != GestureType.Unknown) view.post { if (!closed) { fitPolicy.gesture(); reportStatus(); gesture() } } }
             target.setOnCameraMoveEndListener { moved, position, _ ->
-                view.post { if (map === moved) { measureScale(moved)?.let { scale = it }; scheduleLog(); reportDestination(moved) } }
+                view.post {
+                    if (map === moved) {
+                        val before = scale
+                        measureScale(moved)?.let { scale = it }
+                        // #247: 새로 만든 지도의 첫 배율은 SDK 카메라가 자리 잡기 전에 재서 틀릴 수 있다. 다시 잰 배율이 다르면 정책에 넘겨 맞춤을 바로잡는다.
+                        val remeasured = scale
+                        if (remeasured != null && before != null && kotlin.math.abs(remeasured.worldPxAtZero / before.worldPxAtZero - 1) > FitBasis.SCALE_TOLERANCE)
+                            lastState?.takeIf { it.refitOnMeasure }?.let { update(it, lastDensity) }
+                        scheduleLog(); reportDestination(moved)
+                    }
+                }
                 if (position.zoomLevel != decorZoom) view.post { if (map === moved) decorate(moved) }
                 else view.post { if (map === moved) layoutMarks(moved) } // 회전 등 줌 밖의 카메라 변화(#153)
                 // Map picker (#85): the pin sits at the view centre with no padding, so the camera target is the pin.
@@ -306,7 +318,8 @@ private class MapSession(context: Context, private val ink: Int, private val sur
         if (geometryChanged || footprints.isEmpty()) footprints = state.footprints(markerSizes(state))
         if (scale == null && viewport.ready) scale = measureScale(target)
         scale?.let { scale ->
-            val input = CameraInput(viewport, scale, footprints, state.fitTarget, fitGap(viewport, metrics.inset, metrics.edge, metrics.marker + metrics.textPadding), currentCamera(target), footprintsAt = state.layoutFootprints(markSizes(), scale))
+            val input = CameraInput(viewport, scale, footprints, state.fitTarget, fitGap(viewport, metrics.inset, metrics.edge, metrics.marker + metrics.textPadding), currentCamera(target),
+                footprintsAt = state.layoutFootprints(markSizes(), scale), minZoom = minZoom(target))
             fitPolicy.update(state, input)?.let { move -> target.moveCamera(CameraUpdateFactory.newCenterPosition(move.center.sdk(), move.zoom)) }
         }
         reportStatus()
@@ -417,6 +430,12 @@ private class MapSession(context: Context, private val ink: Int, private val sur
         )
     }
 
+    /**
+     * #276: 지도가 실제로 갈 수 있는 가장 작은 줌. SDK의 지도 최소 줌과 카메라 최소 줌 중 큰 값이다(에뮬레이터 Android 16에서 6).
+     * 이보다 작은 줌 요청은 이 줌에서 멈춘다.
+     */
+    private fun minZoom(target: KakaoMap): Int = maxOf(target.minZoomLevel, target.cameraMinLevel, FIT_MIN_ZOOM)
+
     private fun currentCamera(target: KakaoMap): CameraPosition? =
         target.cameraPosition?.let { CameraPosition(LatLng(it.position.latitude, it.position.longitude), it.zoomLevel) }
 
@@ -476,7 +495,7 @@ private class MapSession(context: Context, private val ink: Int, private val sur
         val marks = footprints.filter { it.box != ScreenBox.Point }.mapNotNull(::screen).joinToString(";") { it.text() }
         val mode = fitPolicy.mode.let { if (it is CameraMode.Fitted) "Fitted(${it.target})" else it.toString() }
         val visible = ScreenBox(viewport.visibleLeft, viewport.visibleTop, viewport.visibleRight, viewport.visibleBottom).text()
-        android.util.Log.d(LOG_TAG, "mode=$mode zoom=${target.cameraPosition?.zoomLevel} view=${viewport.width.toInt()}x${viewport.height.toInt()} visible=$visible route=$route marks=$marks")
+        android.util.Log.d(LOG_TAG, "mode=$mode zoom=${target.cameraPosition?.zoomLevel} minZoom=${target.minZoomLevel}/${target.cameraMinLevel} view=${viewport.width.toInt()}x${viewport.height.toInt()} visible=$visible route=$route marks=$marks")
     }
 
     /** 현재 위치 원·차량 화살표와 짧은 해 방향 선. */

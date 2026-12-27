@@ -2,6 +2,7 @@ package com.sunseat.app.ui.simulation
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onNodeWithText
 import com.sunseat.app.domain.*
 import com.sunseat.app.ui.map.*
@@ -55,12 +56,12 @@ class RideCueTest {
 
     @Test fun boardingShowsTheLineBeingRidden() {
         render(0)
-        compose.onNodeWithText("402 탑승 중", substring = true).assertExists()
+        compose.onAllNodesWithText("402 탑승 중", substring = true).assertCountEquals(2)
     }
 
     @Test fun transferWalkShowsTheNextLine() {
         render(11)
-        compose.onNodeWithText("다음 2호선 탑승", substring = true).assertExists()
+        compose.onAllNodesWithText("다음 2호선 탑승", substring = true).assertCountEquals(2)
     }
 
     @Test fun arrivalShowsNoRideCue() {
@@ -100,12 +101,15 @@ class RideCueTest {
         val long = route.copy(legs = route.legs.mapIndexed { i, leg -> if (i == 0) leg.copy(lineName = "N26 / 9401 / 742") else leg })
         val far = TripRequest(NamedPlace("가상구 예시동 아주 긴 이름의 출발 정류장", a), NamedPlace("가상구 예시동 아주 긴 이름의 도착 공원", d), TravelMode.TRANSIT, null, SunGoal.AVOID)
         render(0, long, far, fontScale = 1.5f)
-        val node = compose.onNodeWithText("N26 외 2 탑승 중").fetchSemanticsNode()
+        val nodes = compose.onAllNodesWithText("N26 외 2 탑승 중")
+        nodes.assertCountEquals(2)
+        nodes.fetchSemanticsNodes().forEach { node ->
         val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
         val l = layouts.single()
         assertFalse("line name must not be ellipsized", (0 until l.lineCount).any { l.isLineEllipsized(it) })
         assertEquals("the whole cue is laid out", l.layoutInput.text.length, l.getLineEnd(l.lineCount - 1))
+        }
     }
     /** Device check: the alighting stop can be a block away from the destination, so on arrival the camera centres the destination marker. */
     @Test fun arrivalCentresTheDestinationMarker() {

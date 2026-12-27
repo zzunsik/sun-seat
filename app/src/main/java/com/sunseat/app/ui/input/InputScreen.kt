@@ -84,6 +84,14 @@ data class InputActions(
     val onPickCameraIdle: (com.sunseat.app.domain.LatLng) -> Unit = {},
     val retryPickAddress: () -> Unit = {},
     val onPickMapUnavailable: () -> Unit = {},
+    /** 새 버전 안내(#219): 그 버전의 릴리스 페이지 열기, 그 버전 건너뛰기. */
+    val openRelease: (String) -> Unit = {},
+    /** 그 버전의 APK 주소를 브라우저로 연다(UPD-07, #260). */
+    val downloadRelease: (String) -> Unit = {},
+    val skipRelease: (String) -> Unit = {},
+    /** 저장한 경로(#222): 누르면 입력을 채우고 바로 조회한다. 관리는 이름 바꾸기·삭제 화면을 연다. */
+    val chooseSavedRoute: (com.sunseat.app.data.routes.SavedRoute) -> Unit = {},
+    val manageSavedRoutes: () -> Unit = {},
 )
 
 
@@ -97,8 +105,11 @@ fun InputScreen(
     actions: InputActions,
     modifier: Modifier = Modifier,
     now: java.time.LocalDateTime = java.time.LocalDateTime.now(),
+    /** 알릴 새 버전(#219, UPD-05). 없으면 null. */
+    updateVersion: String? = null,
 ) {
     val scheme = SunSeatTheme.scheme
+    var showUpdate by rememberSaveable { mutableStateOf(false) }
     val density = LocalDensity.current
     var showTime by rememberSaveable { mutableStateOf(false) }
     var boxTop by remember { mutableStateOf(0.dp) }
@@ -127,6 +138,8 @@ fun InputScreen(
                 cameraRevision = fitRevision,
                 fitEnabled = panelBottom > 0.dp,
                 onUnavailable = { mapUnavailable = true },
+                // #255: 맞춘 뒤 배율·뷰 크기·표식 크기가 바뀌면 다시 맞춘다(#247). 현재 위치로 옮긴 지도(가운데 둠)는 그대로 둔다.
+                refitOnMeasure = true,
             ), Modifier.fillMaxSize().testTag(INPUT_MAP_TAG).semantics {
                 this[com.sunseat.app.ui.map.MapTopPaddingKey] = mapTop.value
                 this[com.sunseat.app.ui.map.MapCameraRevisionKey] = fitRevision
@@ -135,9 +148,10 @@ fun InputScreen(
                 .padding(Spacing.screen)
                 .onGloballyPositioned { with(density) { panelBottom = (it.positionInRoot().y + it.size.height).toDp() - boxTop } },
                 verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                Surface(Modifier.overlay("input_header"), color = scheme.surface, shape = MaterialTheme.shapes.large) {
+                Surface(Modifier.overlay("input_header"), color = scheme.surface, shape = MaterialTheme.shapes.large, border = androidx.compose.foundation.BorderStroke(Sizes.hairline, scheme.outlineVariant)) {
                     val headerScroll = rememberScrollState()
                     Box {
+                        Column(Modifier.heightIn(max = headerLimit).verticalScroll(headerScroll)) {
                         JourneyHeader(
                             origin = JourneyEndpointUi(state.origin?.place?.name, currentLocation = state.origin?.isCurrentLocation == true, loading = state.locating),
                             destination = JourneyEndpointUi(state.destination?.place?.name),
@@ -146,15 +160,28 @@ fun InputScreen(
                                 onEdit = actions.openSearch, onSwap = actions.swap, onMode = actions.setMode,
                                 onTime = { showTime = true }, onGoal = actions.setGoal, onSettings = actions.onSettings,
                             ),
+                            showPurposeTiles = true,
                             swapEnabled = state.origin != null || state.destination != null,
-                            modifier = Modifier.heightIn(max = headerLimit).verticalScroll(headerScroll).padding(Spacing.s),
+                            modifier = Modifier.padding(Spacing.s),
                         )
+                        // #222: 저장한 경로는 같은 표면 맨 아래에 둔다. 표면이 넘치면 헤더와 함께 스크롤한다.
+                        if (state.savedRoutes.isNotEmpty()) com.sunseat.app.ui.routes.SavedRoutesSection(
+                            state.savedRoutes, currentLocationName = stringResource(R.string.location_use_current),
+                            onChoose = actions.chooseSavedRoute, onManage = actions.manageSavedRoutes,
+                            modifier = Modifier.padding(start = Spacing.s, end = Spacing.s, bottom = Spacing.s),
+                            enabled = !state.locating,
+                        )
+                        }
                         // 표면 안에 더 내릴 내용이 있으면 아래 가장자리에 구분선을 둬 스크롤할 수 있음을 알린다.
                         if (headerScroll.canScrollForward) HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = scheme.outlineVariant)
                     }
                 }
+                // 새 버전 안내는 가장 낮은 순위다. 지금 할 일을 알리는 안내(위치·같은 장소)가 떠 있으면 그동안 미룬다.
+                // 좁은 화면·큰 글자에서 안내가 쌓여 지도 띠와 현재 위치 버튼을 덮지 않게 한다(DESIGN 4.5).
+                if (updateVersion != null && state.locationMessageRes == null && !state.sameEndpoints)
+                    com.sunseat.app.ui.update.UpdateNotice(updateVersion, onClick = { showUpdate = true })
                 if (state.locationMessageRes != null) LocationNotice(state, actions)
-                if (state.sameEndpoints) Surface(color = scheme.surface, shape = MaterialTheme.shapes.large) {
+                if (state.sameEndpoints) Surface(color = scheme.surface, shape = MaterialTheme.shapes.large, border = androidx.compose.foundation.BorderStroke(Sizes.hairline, scheme.outlineVariant)) {
                     Text(stringResource(R.string.input_same_endpoints), Modifier.fillMaxWidth().padding(Spacing.l), style = MaterialTheme.typography.bodyMedium, color = scheme.error)
                 }
             }
@@ -168,6 +195,13 @@ fun InputScreen(
             else if (state.search != null) PlaceSearchScreen(state.search, actions, favorites = state.favorites, noticeRes = state.favoriteMessageRes ?: state.recentMessageRes, recent = state.recent, showRecent = true, near = state.origin?.takeIf { it.isCurrentLocation }?.place?.location)
         }
     }
+    if (showUpdate && updateVersion != null) com.sunseat.app.ui.update.UpdateDialog(
+        updateVersion,
+        onDownload = { showUpdate = false; actions.downloadRelease(updateVersion) },
+        onOpen = { showUpdate = false; actions.openRelease(updateVersion) },
+        onDismiss = { showUpdate = false },
+        onSkip = { showUpdate = false; actions.skipRelease(updateVersion) },
+    )
     if (showTime) TimeSheet(state.departure, state.mode, onDismiss = { showTime = false }, onApply = actions.setSchedule, now = now)
 }
 

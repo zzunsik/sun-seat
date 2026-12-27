@@ -1,6 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Env, GROUPS, RETRY_AFTER_SECONDS, handleRequest, resolve } from "../src/index";
+import { type Env, GROUPS, KMA_NUM_OF_ROWS, RETRY_AFTER_SECONDS, handleRequest, resolve } from "../src/index";
 import wranglerSource from "../wrangler.jsonc?raw";
 
 /** wrangler.jsonc(주석 포함 JSON)를 읽는다. 주석은 한 줄 전체로만 쓴다는 가정. */
@@ -10,9 +10,12 @@ const wrangler = JSON.parse(wranglerSource.replace(/^\s*\/\/.*$/gm, "")) as Work
   env: Record<string, Partial<WorkerConfig>>;
 };
 const kakaoLimit = wrangler.ratelimits.find((r) => r.name === "KAKAO_RATE_LIMITER")!.simple;
+const kmaLimit = wrangler.ratelimits.find((r) => r.name === "KMA_RATE_LIMITER")!.simple;
 
 /** 테스트용 가짜 키. 실제 키가 아니다(vitest.config.ts와 같은 값). */
 const KEY = "test-rest-key-not-real";
+/** 기상청 API허브 가짜 키(vitest.config.ts와 같은 값). */
+const KMA_KEY = "test-kma-key-not-real";
 const BASE = "https://api.example";
 
 /** 앱이 실제로 보내는 형태의 요청(공개 POI 서울역·강남역 근처 좌표)과 전달될 카카오 주소. */
@@ -52,15 +55,31 @@ function fakeUpstream(respond: (url: string) => Response = () => Response.json({
   return { calls, fetcher };
 }
 
-function testEnv(allow = true, key: string | undefined | null = KEY): { env: Env; keys: string[] } {
+function testEnv(
+  allow = true,
+  key: string | undefined | null = KEY,
+  kmaKey: string | undefined | null = KMA_KEY,
+): { env: Env; keys: string[]; limited: string[] } {
   const keys: string[] = [];
-  const limiter = {
-    limit: async ({ key: k }: { key: string }) => {
-      keys.push(k);
-      return { success: allow };
+  const limited: string[] = [];
+  const limiter = (name: string) =>
+    ({
+      limit: async ({ key: k }: { key: string }) => {
+        keys.push(k);
+        limited.push(name);
+        return { success: allow };
+      },
+    }) as unknown as RateLimit;
+  return {
+    env: {
+      KAKAO_REST_API_KEY: key ?? undefined,
+      KAKAO_RATE_LIMITER: limiter("kakao"),
+      KMA_API_HUB_KEY: kmaKey ?? undefined,
+      KMA_RATE_LIMITER: limiter("kma"),
     },
-  } as unknown as RateLimit;
-  return { env: { KAKAO_REST_API_KEY: key ?? undefined, KAKAO_RATE_LIMITER: limiter }, keys };
+    keys,
+    limited,
+  };
 }
 
 function get(path: string, init: RequestInit = {}): Request {
@@ -68,8 +87,8 @@ function get(path: string, init: RequestInit = {}): Request {
 }
 
 describe("허용 목록", () => {
-  it("경로 묶음은 kakao 하나, 앱이 쓰는 경로는 이 4개뿐이다", () => {
-    expect(Object.keys(GROUPS)).toEqual(["kakao"]);
+  it("경로 묶음은 kakao·kma 둘, 카카오에서 앱이 쓰는 경로는 이 4개뿐이다", () => {
+    expect(Object.keys(GROUPS)).toEqual(["kakao", "kma"]);
     expect(Object.keys(GROUPS.kakao!.routes).sort()).toEqual(Object.keys(ALLOWED).sort());
   });
 
@@ -220,8 +239,9 @@ describe("응답", () => {
     expect(res.headers.get("authorization")).toBeNull();
   });
 
-  it("Retry-After는 wrangler.jsonc의 호출 제한 기간과 같다", () => {
+  it("Retry-After는 wrangler.jsonc의 호출 제한 기간과 같다(모든 묶음)", () => {
     expect(RETRY_AFTER_SECONDS).toBe(kakaoLimit.period);
+    for (const r of wrangler.ratelimits) expect(RETRY_AFTER_SECONDS).toBe(r.simple.period);
   });
 
   it("리디렉션을 따르지 않고(키가 다른 호스트로 가지 않게) 시간 제한을 건다", async () => {
@@ -279,8 +299,9 @@ describe("응답", () => {
 describe("배포 설정으로 실행", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("wrangler.jsonc에 kakao 호출 제한 바인딩이 있다", () => {
+  it("wrangler.jsonc에 kakao·kma 호출 제한 바인딩이 있다", () => {
     expect(typeof env.KAKAO_RATE_LIMITER?.limit).toBe("function");
+    expect(typeof env.KMA_RATE_LIMITER?.limit).toBe("function");
   });
 
   it("허용 경로는 키를 붙여 전달하고, 모르는 묶음은 404·허용 밖은 403·POST는 405", async () => {
@@ -336,7 +357,308 @@ describe("배포 환경", () => {
   });
 
   it("개발 환경도 카카오 키 시크릿을 필수로 둔다", () => {
-    expect(wrangler.secrets?.required).toEqual(["KAKAO_REST_API_KEY"]);
+    expect(wrangler.secrets?.required).toContain("KAKAO_REST_API_KEY");
     expect(dev.secrets?.required).toEqual(wrangler.secrets?.required);
+  });
+
+  it("운영·개발 모두 기상청 키 시크릿을 필수로 두고, 필수 시크릿 목록이 같다", () => {
+    expect(wrangler.secrets?.required).toEqual(["KAKAO_REST_API_KEY", "KMA_API_HUB_KEY"]);
+    expect(dev.secrets?.required).toEqual(["KAKAO_REST_API_KEY", "KMA_API_HUB_KEY"]);
+  });
+
+  it("묶음마다 운영·개발 모두 호출 제한 바인딩이 있고, 카운터(namespace_id)는 어느 둘도 겹치지 않는다", () => {
+    const bindings = ["KAKAO_RATE_LIMITER", "KMA_RATE_LIMITER"];
+    expect(wrangler.ratelimits.map((r) => r.name)).toEqual(bindings);
+    expect(dev.ratelimits?.map((r) => r.name)).toEqual(bindings);
+    const ids = [...wrangler.ratelimits, ...dev.ratelimits!].map((r) => r.namespace_id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) expect(id).toMatch(/^[1-9][0-9]*$/);
+  });
+
+  it("관측 trace를 켜지 않는다(바깥 호출 주소에 든 기상청 키가 Cloudflare 관측 저장소에 남지 않게)", () => {
+    const configs = [wrangler, dev] as { observability?: { enabled?: boolean; traces?: { enabled?: boolean } } }[];
+    for (const config of configs) expect(config.observability?.traces?.enabled ?? false).toBe(false);
+  });
+
+  it("묶음마다 쓰는 바인딩·시크릿이 wrangler.jsonc에 있다", async () => {
+    const { env: fake } = testEnv();
+    expect(GROUPS.kakao!.limiter(fake)).toBe(fake.KAKAO_RATE_LIMITER);
+    expect(GROUPS.kma!.limiter(fake)).toBe(fake.KMA_RATE_LIMITER);
+  });
+});
+
+/** 기상청 API허브 단기예보 묶음(#261, WTH-02·WTH-09). 키는 쿼리 파라미터 authKey로 붙는다. */
+describe("kma 묶음", () => {
+  const KMA_UPSTREAM = "https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getVilageFcst";
+  const OK = "/kma/vilage-fcst?nx=60&ny=127&base_date=20261208&base_time=0500";
+  /** 손으로 만든 최소 응답(실제 응답 원문 아님). */
+  const fixture = (extra = "") =>
+    JSON.stringify({
+      response: {
+        header: { resultCode: "00", resultMsg: "NORMAL_SERVICE" },
+        body: {
+          dataType: "JSON",
+          items: { item: [{ category: "SKY", fcstDate: "20261208", fcstTime: "0600", fcstValue: "4", nx: 60, ny: 127, extra }] },
+          pageNo: 1,
+          numOfRows: Number(KMA_NUM_OF_ROWS),
+          totalCount: 1,
+        },
+      },
+    });
+
+  it("허용 경로는 vilage-fcst 하나다", () => {
+    expect(Object.keys(GROUPS.kma!.routes)).toEqual(["vilage-fcst"]);
+  });
+
+  it("앱이 보낸 격자·발표 시각 뒤에 고정 파라미터와 키를 붙여 API허브로 전달하고, 키는 헤더로 보내지 않는다", async () => {
+    const { env, limited } = testEnv();
+    const up = fakeUpstream(() => new Response(fixture(), { headers: { "content-type": "application/json;charset=UTF-8" } }));
+    const res = await handleRequest(get(OK), env, up.fetcher);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(fixture());
+    expect(limited).toEqual(["kma"]);
+    expect(up.calls).toHaveLength(1);
+    const call = up.calls[0]!;
+    const target = new URL(call.url);
+    expect(target.origin + target.pathname).toBe(KMA_UPSTREAM);
+    expect(target.search).toBe(
+      `?nx=60&ny=127&base_date=20261208&base_time=0500&pageNo=1&numOfRows=${KMA_NUM_OF_ROWS}&dataType=JSON&authKey=${KMA_KEY}`,
+    );
+    expect(call.headers.get("authorization")).toBeNull();
+    for (const [, value] of call.headers) expect(value).not.toContain(KMA_KEY);
+  });
+
+  it("카카오 키는 기상청에, 기상청 키는 카카오에 보내지 않는다", async () => {
+    const { env } = testEnv();
+    const up = fakeUpstream();
+    await handleRequest(get(OK), env, up.fetcher);
+    await handleRequest(get(req("navi/directions")), env, up.fetcher);
+    expect(up.calls[0]!.url).not.toContain(KEY);
+    for (const [, value] of up.calls[0]!.headers) expect(value).not.toContain(KEY);
+    expect(up.calls[1]!.url).not.toContain(KMA_KEY);
+    for (const [, value] of up.calls[1]!.headers) expect(value).not.toContain(KMA_KEY);
+  });
+
+  it("키에 주소에서 인코딩되는 글자가 있으면 인코딩해 붙인다(다른 파라미터로 끊기지 않게)", async () => {
+    const { env } = testEnv(true, KEY, "k&y=1+/");
+    const up = fakeUpstream();
+    await handleRequest(get(OK), env, up.fetcher);
+    const target = new URL(up.calls[0]!.url);
+    expect(target.searchParams.getAll("authKey")).toEqual(["k&y=1+/"]);
+    expect(target.searchParams.has("y")).toBe(false);
+  });
+
+  const forbidden = [
+    // 필수 파라미터 없음
+    "/kma/vilage-fcst",
+    "/kma/vilage-fcst?nx=60&ny=127&base_date=20261208",
+    "/kma/vilage-fcst?ny=127&base_date=20261208&base_time=0500",
+    // 모르는 파라미터
+    `${OK}&fcstDate=20261208`,
+    `${OK}&serviceKey=x`,
+    `${OK}&AuthKey=x`,
+    // 게이트웨이가 붙이는 파라미터(고정·키)를 앱이 보냄. 인코딩한 이름도 같다.
+    `${OK}&authKey=x`,
+    `${OK}&auth%4Bey=x`,
+    `${OK}&numOfRows=10`,
+    `${OK}&pageNo=2`,
+    `${OK}&dataType=XML`,
+    "/kma/vilage-fcst?authKey=x&nx=60&ny=127&base_date=20261208&base_time=0500",
+    // 중복
+    `${OK}&nx=61`,
+    // 형식이 다름(쿼리 구분자·인코딩으로 다른 파라미터를 끼워 넣는 시도 포함)
+    "/kma/vilage-fcst?nx=60;authKey=x&ny=127&base_date=20261208&base_time=0500",
+    "/kma/vilage-fcst?nx=60%26authKey%3Dx&ny=127&base_date=20261208&base_time=0500",
+    "/kma/vilage-fcst?nx=60&ny=127&base_date=2026-12-08&base_time=0500",
+    "/kma/vilage-fcst?nx=60&ny=127&base_date=20261208&base_time=05",
+    "/kma/vilage-fcst?nx=-1&ny=127&base_date=20261208&base_time=0500",
+    "/kma/vilage-fcst?nx=1000&ny=127&base_date=20261208&base_time=0500",
+    "/kma/vilage-fcst?nx=&ny=127&base_date=20261208&base_time=0500",
+    "/kma/vilage-fcst?nx=%EF%BC%96%EF%BC%90&ny=127&base_date=20261208&base_time=0500",
+    "/kma/vilage-fcst?nx=60%0A&ny=127&base_date=20261208&base_time=0500",
+    // 허용 밖 경로
+    "/kma/getVilageFcst?nx=60&ny=127&base_date=20261208&base_time=0500",
+    "/kma/VilageFcstInfoService_2.0/getVilageFcst?nx=60&ny=127&base_date=20261208&base_time=0500",
+    "/kma/vilage-fcst/?nx=60&ny=127&base_date=20261208&base_time=0500",
+    "/kma/getUltraSrtFcst?nx=60&ny=127&base_date=20261208&base_time=0500",
+    "/kma/toString?nx=1",
+    // 묶음을 섞음
+    "/kakao/vilage-fcst?nx=60&ny=127&base_date=20261208&base_time=0500",
+    "/kma/local/search/keyword?query=a",
+  ];
+  for (const path of forbidden) {
+    it(`허용 밖 요청 ${path.slice(0, 70)}는 403이고 외부 API·호출 제한을 건드리지 않는다`, async () => {
+      const { env, keys } = testEnv();
+      const up = fakeUpstream();
+      const res = await handleRequest(get(path), env, up.fetcher);
+      expect(res.status).toBe(403);
+      expect(up.calls).toHaveLength(0);
+      expect(keys).toHaveLength(0);
+    });
+  }
+
+  it("허용 목록과 게이트웨이가 붙이는 이름(고정·키)은 겹치지 않는다", () => {
+    for (const group of Object.values(GROUPS)) {
+      for (const route of Object.values(group.routes)) {
+        const reserved = [...Object.keys(route.fixed ?? {}), ...(group.authParams ?? [])];
+        for (const name of reserved) expect(route.params).not.toContain(name);
+      }
+    }
+    const { env } = testEnv();
+    expect(Object.keys(GROUPS.kma!.auth(env)?.query ?? {})).toEqual(GROUPS.kma!.authParams);
+  });
+
+  it("앱이 끝에 &를 붙여도 빈 조각 없이 고정 파라미터를 잇는다", async () => {
+    const { env } = testEnv();
+    const up = fakeUpstream();
+    await handleRequest(get(`${OK}&`), env, up.fetcher);
+    expect(new URL(up.calls[0]!.url).search).toBe(
+      `?nx=60&ny=127&base_date=20261208&base_time=0500&pageNo=1&numOfRows=${KMA_NUM_OF_ROWS}&dataType=JSON&authKey=${KMA_KEY}`,
+    );
+  });
+
+  it("본문을 받는 도중 끊기거나 시간이 지나면 502이고 키가 나오지 않는다", async () => {
+    const { env } = testEnv();
+    for (const error of [new TypeError(`reset ${KMA_KEY}`), new DOMException(`timed out ${KMA_KEY}`, "TimeoutError")]) {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"response":'));
+          controller.error(error);
+        },
+      });
+      const res = await handleRequest(get(OK), env, fakeUpstream(() => new Response(stream, { status: 200 })).fetcher);
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({ error: "upstream_unavailable" });
+    }
+  });
+
+  it("상한을 넘으면 API허브를 부르지 않고 429", async () => {
+    const { env, keys, limited } = testEnv(false);
+    const up = fakeUpstream();
+    const res = await handleRequest(get(OK), env, up.fetcher);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe(String(kmaLimit.period));
+    expect(up.calls).toHaveLength(0);
+    expect(keys).toEqual(["203.0.113.7"]);
+    expect(limited).toEqual(["kma"]);
+  });
+
+  it("시크릿이 없으면 API허브를 부르지 않고 503(카카오 키만 있어도)", async () => {
+    for (const kmaKey of [null, "", "  "]) {
+      const { env } = testEnv(true, KEY, kmaKey);
+      const up = fakeUpstream();
+      const res = await handleRequest(get(OK), env, up.fetcher);
+      expect(res.status).toBe(503);
+      expect(up.calls).toHaveLength(0);
+    }
+  });
+
+  it("API허브 상태와 본문을 그대로 돌려주되, 본문·헤더에 되돌아온 키는 날것·인코딩 모두 가린다", async () => {
+    const key = "kma/key+1";
+    const { env } = testEnv(true, KEY, key);
+    const echoed = `${KMA_UPSTREAM}?authKey=${encodeURIComponent(key)} raw=${key}`;
+    for (const status of [200, 400, 401, 403, 500]) {
+      const up = fakeUpstream(
+        () =>
+          new Response(fixture(echoed), {
+            status,
+            headers: { "content-type": "application/json", location: echoed, "x-echo": key, "set-cookie": "s=1" },
+          }),
+      );
+      const res = await handleRequest(get(OK), env, up.fetcher);
+      expect(res.status).toBe(status);
+      const text = await res.text();
+      expect(text).not.toContain(key);
+      expect(text).not.toContain(encodeURIComponent(key));
+      expect(text).toContain("[redacted]");
+      expect(text).toBe(fixture(echoed).split(encodeURIComponent(key)).join("[redacted]").split(key).join("[redacted]"));
+      expect([...res.headers.keys()].sort()).toEqual(["cache-control", "content-type"]);
+    }
+  });
+
+  it("리디렉션을 따르지 않고 502로 바꾸며, 이동 주소(키가 든 주소)를 넘기지 않는다", async () => {
+    const { env } = testEnv();
+    const inits: (RequestInit | undefined)[] = [];
+    const res = await handleRequest(get(OK), env, (async (_: RequestInfo | URL, init?: RequestInit) => {
+      inits.push(init);
+      return new Response(`moved ${KMA_KEY}`, { status: 301, headers: { location: `https://elsewhere.example/?authKey=${KMA_KEY}` } });
+    }) as typeof fetch);
+    expect(inits[0]?.redirect).toBe("manual");
+    expect(inits[0]?.signal).toBeInstanceOf(AbortSignal);
+    expect(res.status).toBe(502);
+    expect(res.headers.get("location")).toBeNull();
+    expect(await res.text()).not.toContain(KMA_KEY);
+  });
+
+  it("API허브에 닿지 못하면 502이고, 키가 든 주소가 담긴 오류도 응답·로그에 나오지 않는다", async () => {
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m));
+    try {
+      const { env } = testEnv();
+      for (const fail of [
+        async (input: RequestInfo | URL) => {
+          throw new TypeError(`fetch failed: ${input.toString()}`);
+        },
+        async () => {
+          throw new DOMException(`timed out ${KMA_KEY}`, "TimeoutError");
+        },
+      ]) {
+        const res = await handleRequest(get(OK), env, fail as typeof fetch);
+        expect(res.status).toBe(502);
+        const text = await res.text();
+        expect(text).not.toContain(KMA_KEY);
+        expect(text).not.toContain("apihub");
+        for (const [, value] of res.headers) expect(value).not.toContain(KMA_KEY);
+      }
+      await handleRequest(get(OK), env, fakeUpstream(() => new Response(`err ${KMA_KEY}`, { status: 500 })).fetcher);
+      for (const spy of spies) {
+        for (const args of spy.mock.calls) {
+          expect(JSON.stringify(args)).not.toContain(KMA_KEY);
+          expect(JSON.stringify(args)).not.toContain("authKey");
+        }
+      }
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
+  });
+
+  it("고정 행 수는 하루 8번 발표분 가운데 가장 긴 것(실측 1,052행, README)을 한 쪽에 담는다", () => {
+    expect(Number(KMA_NUM_OF_ROWS)).toBeGreaterThanOrEqual(1052);
+    expect(GROUPS.kma!.routes["vilage-fcst"]!.fixed).toEqual({ pageNo: "1", numOfRows: KMA_NUM_OF_ROWS, dataType: "JSON" });
+  });
+});
+
+/** wrangler.jsonc의 실제 바인딩·가짜 시크릿으로 kma 묶음을 Worker 전체에서 돌린다. */
+describe("배포 설정으로 실행(kma)", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const OK = "/kma/vilage-fcst?nx=60&ny=127&base_date=20261208&base_time=0500";
+
+  it("허용 경로는 키를 쿼리에 붙여 API허브로 전달하고, 응답에 키가 나오지 않는다", async () => {
+    const upstream = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ response: { header: { resultCode: "00" } } }));
+    const ok = await exports.default.fetch(get(OK, { headers: { "cf-connecting-ip": "198.51.100.50" } }));
+    expect(ok.status).toBe(200);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    const [url, init] = upstream.mock.calls[0]!;
+    expect(String(url)).toBe(
+      `https://apihub.kma.go.kr/api/typ02/openApi/VilageFcstInfoService_2.0/getVilageFcst?nx=60&ny=127&base_date=20261208&base_time=0500&pageNo=1&numOfRows=${KMA_NUM_OF_ROWS}&dataType=JSON&authKey=${KMA_KEY}`,
+    );
+    expect(new Headers(init?.headers).get("authorization")).toBeNull();
+    expect(await ok.text()).not.toContain(KMA_KEY);
+    expect((await exports.default.fetch(get(`${OK}&authKey=x`))).status).toBe(403);
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
+  it("한 IP가 kma 상한(wrangler.jsonc 값)을 넘으면 429이고, kma 카운터는 kakao와 따로다", async () => {
+    const upstream = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+    const ip = { "cf-connecting-ip": "198.51.100.210" };
+    const statuses: number[] = [];
+    for (let i = 0; i < kmaLimit.limit * 2 + 10 && !statuses.includes(429); i++) {
+      statuses.push((await exports.default.fetch(get(OK, { headers: ip }))).status);
+    }
+    expect(statuses).toContain(429);
+    expect(statuses.filter((s) => s === 200).length).toBeGreaterThanOrEqual(kmaLimit.limit);
+    expect(statuses.every((s) => s === 200 || s === 429)).toBe(true);
+    expect(upstream).toHaveBeenCalledTimes(statuses.filter((s) => s === 200).length);
+    // 같은 IP라도 kakao 묶음은 막히지 않는다.
+    expect((await exports.default.fetch(get(req("local/geo/coord2address"), { headers: ip }))).status).toBe(200);
   });
 });

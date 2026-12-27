@@ -65,6 +65,22 @@ test('Android 최댓값을 넘는 versionCode는 거부한다', () => {
   assert.throws(() => parseTag('v210000.0.1'), VersionError);
 });
 
+// 앱의 새 버전 확인(#219)이 같은 규칙으로 태그를 읽는다. 앱 쪽 ReleaseVersionScriptParityTest도 이 사례 파일을 읽는다.
+test('공유 사례 파일(release-version-cases.json)의 태그를 규칙대로 읽고 거부한다', () => {
+  const cases = JSON.parse(readFileSync(join(here, 'release-version-cases.json'), 'utf8'));
+  assert.ok(cases.valid.length > 0 && cases.invalid.length > 0);
+  for (const c of cases.valid) {
+    const v = parseTag(c.tag);
+    assert.equal(v.versionName, c.versionName, c.tag);
+    assert.equal(v.versionCode, c.versionCode, c.tag);
+    assert.equal(v.rc, c.rc, c.tag);
+    assert.equal(v.prerelease, c.rc !== null, c.tag);
+  }
+  for (const tag of cases.invalid) {
+    assert.throws(() => parseTag(tag), VersionError, `거부해야 함: ${JSON.stringify(tag)}`);
+  }
+});
+
 const gradle = (name, code) => `android {
     defaultConfig {
         applicationId = "com.sunseat.app"

@@ -331,6 +331,21 @@ fun orderCandidates(items: List<CandidateUi>, sort: CandidateSort, filters: Set<
     }
 }
 
+/** Compare only the current category after all calculations finish; ties and unknown ground make no claim. */
+internal fun mostShadeCandidateId(items: List<CandidateUi>): Int? {
+    if (items.any { item ->
+            val result = item.chosen.cachedResult
+            result == null || result.legs.any { it.advice == com.sunseat.app.domain.LegAdvice.UnknownGround } ||
+                result.recommendedIntervals.fold(Duration.ZERO) { total, interval -> total + interval.duration } !=
+                result.legs.filter { it.advice !in setOf(com.sunseat.app.domain.LegAdvice.Walk, com.sunseat.app.domain.LegAdvice.Underground, com.sunseat.app.domain.LegAdvice.UnknownGround) }
+                    .fold(Duration.ZERO) { total, leg -> total + leg.leg.duration }
+        }) return null
+    val eligible = items.filter { it.comparableSun() && it.chosen.cachedResult?.advice != com.sunseat.app.domain.TripAdvice.NoSun }
+    val longest = eligible.maxOfOrNull { it.chosen.cachedResult!!.shadeIfFollowed } ?: return null
+    if (longest.isZero) return null
+    return eligible.filter { it.chosen.cachedResult!!.shadeIfFollowed == longest }.singleOrNull()?.id
+}
+
 private fun CandidateUi.comparableSun(): Boolean {
     val result = chosen.cachedResult ?: return false
     return !(result.sunIfFollowed + result.shadeIfFollowed).isZero && result.legs.none { it.advice == com.sunseat.app.domain.LegAdvice.UnknownGround }

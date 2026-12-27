@@ -8,9 +8,13 @@
 
 경로는 현재 시각 기준으로 받아 오고, 햇빛은 사용자가 고른 출발 시각으로 계산합니다. 실시간 도착·혼잡도처럼 API가 주지 않는 정보는 표시하지 않습니다.
 
+현재 위치는 사용자가 요청할 때 한 번 읽습니다. 대략 위치만 허용해도 사용할 수 있고, 정확 위치 허용 여부는 사용자가 선택합니다. 두 전경 위치 권한을 유지하는 판단과 재검토 조건은 [위치 권한 검토](docs/location-permission-decision.md)에 있습니다(#203).
+
+앱을 열 때 github.com에서 최신 릴리스 태그를 확인합니다(설정에서 끌 수 있음). 하루에 한 번만 확인하고, 요청에는 장소·경로·설정·기기 정보를 싣지 않습니다. 새 버전이 있으면 첫 화면에 안내가 뜹니다. 안내를 누르면 "설치 파일 바로 받기"로 그 버전의 APK 주소를 브라우저로 열어 바로 내려받거나, "내려받기 페이지 열기"로 릴리스 페이지를 열 수 있습니다. 앱은 내려받거나 설치하지 않습니다. 내려받기는 브라우저가, 설치는 시스템 설치 화면에서 사용자가 합니다(#219, #260).
+
 ## 빌드
 
-JDK 25와 Android SDK(platform 37)가 필요합니다. Android Studio는 없어도 됩니다.
+JDK 25와 Android SDK(platform 37.2)가 필요합니다. Android Studio는 없어도 됩니다.
 
 1. 저장소 루트에 `local.properties`를 만듭니다. 이 파일은 커밋하지 않습니다.
 
@@ -21,7 +25,7 @@ JDK 25와 Android SDK(platform 37)가 필요합니다. Android Studio는 없어�
    KAKAO_NATIVE_APP_KEY=<카카오 네이티브 앱 키>
    ```
 
-   - `SUNSEAT_API_BASE_URL_DEBUG`·`SUNSEAT_API_BASE_URL_RELEASE`: 앱 API 게이트웨이(`workers/api`, Cloudflare Workers) 주소입니다. 디버그 빌드는 개발 게이트웨이(`api-dev`), 릴리스 빌드는 운영 게이트웨이(`api`)를 부릅니다(#191). 장소 검색·지도에서 위치 고르기·대중교통·자동차 경로는 모두 이 서버를 거쳐 카카오 REST API를 부릅니다. 카카오 REST API 키는 게이트웨이의 시크릿에만 두고 앱(APK)에는 넣지 않습니다(#189). 예전 이름 `SUNSEAT_API_BASE_URL` 한 줄만 있으면 두 빌드가 그 주소를 씁니다. 게이트웨이는 `develop`·`main`에 머지되면 자동 배포됩니다. 환경·배포 방법은 [workers/api/README.md](workers/api/README.md)에 있습니다.
+   - `SUNSEAT_API_BASE_URL_DEBUG`·`SUNSEAT_API_BASE_URL_RELEASE`: 앱 API 게이트웨이(`workers/api`, Cloudflare Workers) 주소입니다. 디버그 빌드는 개발 게이트웨이(`api-dev`), 릴리스 빌드는 운영 게이트웨이(`api`)를 부릅니다(#191). 장소 검색·지도에서 위치 고르기·대중교통·자동차 경로는 모두 이 서버를 거쳐 카카오 REST API를 부르고, 자리 결과의 날씨 안내는 같은 서버를 거쳐 기상청 단기예보를 부릅니다(#263). 카카오 REST API 키는 게이트웨이의 시크릿에만 두고 앱(APK)에는 넣지 않습니다(#189). 예전 이름 `SUNSEAT_API_BASE_URL` 한 줄만 있으면 두 빌드가 그 주소를 씁니다. 게이트웨이는 `develop`·`main`에 머지되면 자동 배포됩니다. 환경·배포 방법은 [workers/api/README.md](workers/api/README.md)에 있습니다.
    - `KAKAO_NATIVE_APP_KEY`: 지도 SDK 키입니다. 받는 방법은 아래 "카카오 지도 설정"에 있습니다.
 
    값이 없어도 빌드는 됩니다. 주소가 없으면 장소 검색·경로 찾기가, 네이티브 앱 키가 없으면 지도가 동작하지 않고 안내가 나옵니다. 예전의 `KAKAO_REST_API_KEY`는 더 이상 읽지 않습니다. 남아 있으면 빌드가 경고하니 지웁니다.
@@ -46,7 +50,8 @@ JDK 25와 Android SDK(platform 37)가 필요합니다. Android Studio는 없어�
 |---|---|---|
 | 빌드 JDK | 25 | CI와 같은 버전 |
 | 바이트코드 대상 | Java 21 | `app/build.gradle.kts`의 `sourceCompatibility`, `jvmTarget` |
-| compileSdk, targetSdk | 37 | 최신 안정 플랫폼 |
+| compileSdk | 37.2 | Compose 의존성의 최소 컴파일 SDK |
+| targetSdk | 37 | 플랫폼 동작 대상 |
 | minSdk | 26 (Android 8.0) | `app/build.gradle.kts` 설정값 |
 | 애플리케이션 ID | `com.sunseat.app` | 카카오 개발자 콘솔에 등록한 패키지와 같아야 한다 |
 
@@ -173,6 +178,8 @@ RELEASE_KEY_PASSWORD=<키 비밀번호>
 | `app/src/test/resources/kakao/*.json` | 직접 만든 예시 응답. 실제 API 응답이 아님 |
 
 경로·장소 정보는 실행 중에 앱 API 게이트웨이를 거쳐 카카오 API에서 받아 오며 저장소에 넣지 않습니다. 게이트웨이는 응답을 저장하지 않고 그대로 전달합니다.
+
+자리 결과의 날씨 안내(흐림·비 예보)는 결과 화면에 들어올 때 앱 API 게이트웨이를 거쳐 기상청 단기예보(API허브)에서 받습니다. 앱은 탑승 구간의 승차 지점을 기기 안에서 5km 격자 번호로 바꿔 격자 번호와 발표 시각만 보내고, 받은 하늘 상태·강수 형태는 앱이 켜져 있는 동안 메모리에만 둡니다. 안내가 보이는 곳에는 "출처: 기상청"을 함께 적습니다. 예보를 받지 못하면 안내만 빠지고 추천은 그대로입니다. 요구사항은 [docs/requirements.md](docs/requirements.md) "날씨 안내"에 있습니다.
 
 ## 글꼴
 

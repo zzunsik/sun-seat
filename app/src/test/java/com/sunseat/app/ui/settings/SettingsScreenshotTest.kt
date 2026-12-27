@@ -26,8 +26,10 @@ import org.robolectric.annotation.GraphicsMode
 @Config(application = android.app.Application::class, sdk = [36], qualifiers = "w390dp-h1000dp-xxhdpi")
 class SettingsScreenshotTest {
     @get:Rule val compose = createComposeRule()
+    // 기준 이미지가 릴리스마다 바뀌지 않도록 "지금 버전"을 고정한다.
+    private val updateUi = SettingsUpdateUi(installedVersion = "0.1.0")
     private fun render(dark: Boolean, error: Boolean = false) {
-        compose.setContent { SunSeatTheme(darkTheme = dark) { SettingsScreen(Settings(theme = if (dark) ThemeMode.DARK else ThemeMode.LIGHT), {}, {}, {}, saveError = error) } }
+        compose.setContent { SunSeatTheme(darkTheme = dark) { SettingsScreen(Settings(theme = if (dark) ThemeMode.DARK else ThemeMode.LIGHT), {}, {}, {}, saveError = error, updateUi = updateUi) } }
     }
     @Test fun light() { render(false); compose.onRoot().captureRoboImage("src/test/screenshots/settings_light.png") }
     @Test fun dark() { render(true); compose.onRoot().captureRoboImage("src/test/screenshots/settings_dark.png") }
@@ -36,7 +38,7 @@ class SettingsScreenshotTest {
         compose.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
-                SunSeatTheme(darkTheme = dark) { SettingsScreen(Settings(), {}, {}, {}) }
+                SunSeatTheme(darkTheme = dark) { SettingsScreen(Settings(), {}, {}, {}, updateUi = updateUi) }
             }
         }
         compose.onRoot().tryPerformAccessibilityChecks()

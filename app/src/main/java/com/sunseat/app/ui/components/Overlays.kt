@@ -62,7 +62,7 @@ fun measuredOr(measured: Dp, estimate: Dp): Dp = if (measured > 0.dp) measured e
  */
 @Composable
 fun ReflowRow(text: @Composable () -> Unit, action: @Composable () -> Unit, modifier: Modifier = Modifier, gap: Dp = com.sunseat.app.ui.theme.Spacing.s,
-    headlines: List<Pair<String, androidx.compose.ui.text.TextStyle>> = emptyList()) {
+    headlines: List<Pair<String, com.sunseat.app.ui.theme.WordStyle>> = emptyList()) {
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     androidx.compose.ui.layout.Layout(contents = listOf(text, action), modifier = modifier) { (texts, actions), constraints ->
         val width = constraints.maxWidth
@@ -71,7 +71,7 @@ fun ReflowRow(text: @Composable () -> Unit, action: @Composable () -> Unit, modi
         val textMeasurable = texts.first()
         val beside = (width - gapPx - actionPlaceable.width).coerceAtLeast(0)
         // 글 줄마다 행동 옆 폭에서 두 줄 안에 들어가면 나란히 둔다(어절 단위 줄바꿈이면 옆에서 두 줄로 감겨도 읽힌다).
-        val sideBySide = if (headlines.isNotEmpty()) headlines.all { (line, style) -> measurer.measure(line, style, constraints = androidx.compose.ui.unit.Constraints(maxWidth = beside)).lineCount <= HEADLINE_MAX_LINES }
+        val sideBySide = if (headlines.isNotEmpty()) headlines.all { (line, style) -> measurer.measureWords(line, style, constraints = androidx.compose.ui.unit.Constraints(maxWidth = beside)).lineCount <= HEADLINE_MAX_LINES }
             else (textMeasurable.maxIntrinsicWidth(androidx.compose.ui.unit.Constraints.Infinity) <= beside)
         if (sideBySide) {
             val textPlaceable = textMeasurable.measure(constraints.copy(minWidth = 0, maxWidth = (width - gapPx - actionPlaceable.width).coerceAtLeast(0), minHeight = 0))

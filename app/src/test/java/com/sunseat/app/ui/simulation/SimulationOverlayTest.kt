@@ -11,6 +11,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -116,6 +118,8 @@ class SimulationOverlayTest {
     }
 
     private fun assertActionBeside(text: String, action: String) {
+        // The new moment/card precede the scene; bring each existing row into view before measuring it.
+        compose.onNodeWithText(action, useUnmergedTree = true).performScrollTo()
         val label = compose.onNodeWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val button = compose.onNodeWithText(action, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue("'$action' $button must sit beside '$text' $label", button.left >= label.right && button.top < label.bottom)
@@ -125,7 +129,10 @@ class SimulationOverlayTest {
     @Test fun pausedSmallLargeText() {
         render(following = false, fontScale = 1.5f)
         checkInfoCard()
-        assertWordNotBroken(app.getString(R.string.simulation_play), app.getString(R.string.simulation_play))
+        val play = compose.onNodeWithContentDescription(app.getString(R.string.simulation_play))
+        play.assertExists()
+        val playBounds = play.fetchSemanticsNode().boundsInRoot
+        assertTrue("play remains a circular touch target", kotlin.math.abs(playBounds.width-playBounds.height)<1f)
         assertWordNotBroken("표준 시내버스", "시내버스(추정)")
         assertWordNotBroken("내 자리:", "모형 2번")
         assertWordNotBroken("직사광 예상", "등받이")

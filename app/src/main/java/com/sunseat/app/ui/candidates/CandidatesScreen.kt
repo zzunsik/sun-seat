@@ -327,6 +327,9 @@ fun CandidatesScreen(
         }
     }
     val offset = runCatching { with(density) { scaffoldState.bottomSheetState.requireOffset().toDp() } }.getOrDefault(maxHeight - peek)
+    // #255: 지도 다시 맞춤은 시트가 기본 높이(peek)에 머물고, 세로 목록이면 잰 헤더가 펼친 헤더일 때만 켠다(아래 mapArea).
+    // 헤더 높이는 지도 뷰 크기와 같은 배치 단계에서 재므로, 시트가 한 번에 돌아와도(애니메이션 없음) 지도 크기가 바뀐 뒤에야 켜진다(#148).
+    val sheetAtRest = landscape || offset >= maxHeight - peek - Sizes.hairline && (preview || headerHeight >= listHeader - Sizes.hairline)
     // 미리보기의 지도 맞춤 행동 아래로 경로를 맞춰 출발·도착 표식이 행동에 가리지 않게 한다. 세로 비율 지도와 가로 미리보기(#144: 지도가 화면 높이 대부분)에 준다.
     // 가로(#144)는 지도가 패널에 덮이지 않고, 아래 내비게이션 바(제스처 막대)만 피한다.
     val mapPadding = com.sunseat.app.ui.map.sheetMapPadding(mapTop, mapHeight, if (landscape) mapTop + mapHeight - navigationBottom else scaffoldTop + offset)
@@ -436,6 +439,12 @@ fun CandidatesScreen(
             automaticFit = false, cameraRevision = fitRevision, fitReason = fitReason,
             fitEnabled = mapHeight - mapPadding.bottom > Sizes.mapInset * 2,
             onCameraStatus = { camera = it },
+            // #255: 맞춘 뒤 배율·뷰 크기·표식 크기가 바뀌면 다시 맞춘다(#247). 사용자가 옮긴 지도(DESIGN 12.3)는 정책이 그대로 둔다.
+            // 시트를 헤더 위로 끌면 헤더가 축약 여정 바로 바뀌어 지도 뷰 크기가 바뀐다. 그 변화는 시트 이동이라 다시 맞추지 않는다(#148, sheetAtRest).
+            // 헤더 축약 여부(compactHeader)는 지도 배치보다 한 프레임 먼저 바뀌므로 그것으로는 막지 못한다.
+            refitOnMeasure = sheetAtRest,
+            // #286: 미리보기 시트에 노선 범례 줄이 늘 보여, 숨긴 노선 이름표의 정보가 화면에 남는다(DESIGN 11.1).
+            lineLegend = preview && request.mode == com.sunseat.app.domain.TravelMode.TRANSIT,
         ), Modifier.fillMaxSize().testTag("candidate_map").semantics {
             this[com.sunseat.app.ui.map.MapCameraRevisionKey] = camera.fits
             this[CandidateMapRouteIdsKey] = mapRoutes.ids
@@ -611,6 +620,7 @@ private fun Bar(width: Dp, height: Dp, shape: androidx.compose.ui.graphics.Shape
 @Composable
 private fun OptionList(items: List<CandidateUi>, selectedId: Int?, request: TripRequest, content: PaddingValues, scopeNotice: String?, actions: CandidatesActions, listState: LazyListState, onVisibleEnd: (Float) -> Unit, cardFocus: (Int) -> androidx.compose.ui.focus.FocusRequester, screenReader: Boolean) {
     val haptics = rememberSunSeatHaptics()
+    val mostShadeId = remember(items) { mostShadeCandidateId(items) }
     var showScope by remember { mutableStateOf(false) }
     if (showScope && scopeNotice != null) AlertDialog(
         onDismissRequest = { showScope = false },
@@ -646,7 +656,7 @@ private fun OptionList(items: List<CandidateUi>, selectedId: Int?, request: Trip
             Column {
                 CandidateCard(item, item.id == selectedId, request, onClick = { haptics.selectionChanged(); actions.onHighlight(item) }, onView = { haptics.press(); actions.onSelect(item) },
                     // #158: 미리보기를 닫으면 이 카드로 초점을 돌린다. 화면 읽기가 켜져 있으면 터치 모드에서도 초점을 받는다(키보드 모드는 원래 받는다).
-                    modifier = Modifier.focusRequester(cardFocus(item.id)).focusProperties { if (screenReader) canFocus = true })
+                    modifier = Modifier.focusRequester(cardFocus(item.id)).focusProperties { if (screenReader) canFocus = true }, mostShade = item.id == mostShadeId)
                 HorizontalDivider(Modifier.padding(start = Spacing.l), thickness = Sizes.hairline, color = SunSeatTheme.scheme.outlineVariant)
             }
         }
@@ -654,7 +664,7 @@ private fun OptionList(items: List<CandidateUi>, selectedId: Int?, request: Trip
 }
 
 @Composable
-internal fun CandidateCard(item: CandidateUi, selected: Boolean, request: TripRequest, onClick: () -> Unit, onView: () -> Unit, modifier: Modifier = Modifier) {
+internal fun CandidateCard(item: CandidateUi, selected: Boolean, request: TripRequest, onClick: () -> Unit, onView: () -> Unit, modifier: Modifier = Modifier, mostShade: Boolean = false) {
     val scheme = SunSeatTheme.scheme
     val routeColors = SunSeatTheme.route
     val taxi = request.mode == TravelMode.TAXI
@@ -667,15 +677,22 @@ internal fun CandidateCard(item: CandidateUi, selected: Boolean, request: TripRe
                 drawRect(routeColors.selectionIndicator, size = androidx.compose.ui.geometry.Size(Sizes.selectionBar.toPx(), size.height))
             }
             Column(Modifier.padding(horizontal = Spacing.l, vertical = Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                    Text(formatDuration(item.totalDuration), Modifier.weight(1f).testTag("candidate_time_${item.id}"),
-                        style = MaterialTheme.typography.titleLarge, color = scheme.onSurface)
-                    if (item.fastest) Surface(color = scheme.surfaceContainerHigh, shape = MaterialTheme.shapes.extraSmall) {
-                        Text(stringResource(R.string.candidates_fastest), Modifier.heightIn(min = Sizes.badgeHeight).padding(horizontal = Spacing.xs), style = MaterialTheme.typography.labelMedium)
-                    }
-                }
+                com.sunseat.app.ui.components.ReflowRow(
+                    text = { Text(formatDuration(item.totalDuration), Modifier.testTag("candidate_time_${item.id}"),
+                        style = MaterialTheme.typography.titleLarge, color = scheme.onSurface) },
+                    action = {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.End), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                            if (item.fastest) Surface(color = scheme.surfaceContainerHigh, shape = MaterialTheme.shapes.small) {
+                                Text(stringResource(R.string.candidates_fastest), Modifier.heightIn(min = Sizes.badgeHeight).padding(horizontal = Spacing.xs), style = MaterialTheme.typography.labelMedium, softWrap = false)
+                            }
+                            if (mostShade) Surface(color = SunSeatTheme.colors.shadeContainer, contentColor = SunSeatTheme.colors.onShadeContainer, shape = MaterialTheme.shapes.small) {
+                                Text(stringResource(R.string.candidates_most_shade), Modifier.heightIn(min = Sizes.badgeHeight).padding(horizontal = Spacing.xs), style = MaterialTheme.typography.labelMedium, softWrap = false)
+                            }
+                        }
+                    },
+                )
                 CandidateScheduleFare(item, taxi)
-                RouteSegmentBar(item, taxi = taxi)
+                RouteSegmentBar(item, taxi = taxi, showSunBand = true)
                 if (request.mode == TravelMode.TRANSIT) {
                     val walkLabel = item.providedWalk?.let { walking ->
                         if (!walking.isZero && walking < java.time.Duration.ofMinutes(1)) stringResource(R.string.candidates_transfer_walk_under_minute)
@@ -710,12 +727,9 @@ internal fun CandidateCard(item: CandidateUi, selected: Boolean, request: TripRe
                         }
                     }
                     }
-                    Box(Modifier.heightIn(min = Spacing.touch), contentAlignment = Alignment.Center) {
-                        OutlinedButton(onClick = onView, modifier = Modifier.heightIn(min = Sizes.secondaryButton).testTag("candidate_action_${item.id}"), shape = CapsuleShape,
-                            border = androidx.compose.foundation.BorderStroke(Sizes.hairline, scheme.outline),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.onSurface)) {
-                            Text(stringResource(R.string.candidates_view_seat))
-                        }
+                    com.sunseat.app.ui.components.SecondaryButton(onClick = onView,
+                        modifier = Modifier.testTag("candidate_action_${item.id}")) {
+                        Text(stringResource(R.string.candidates_view_seat))
                     }
                 }
             }

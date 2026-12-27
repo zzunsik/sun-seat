@@ -1,0 +1,49 @@
+# scripts/pii-scan.sh가 통과시키는 좌표 값(#290). 한 줄에 값 하나와 근거를 적는다. 끝의 0은 떼고 비교한다.
+# 공개 장소이거나 테스트용으로 지어낸 값만 넣는다. 집·회사·실제 이동 경로의 좌표는 넣지 않는다.
+
+# 공개 장소
+37.5547    # 서울역
+126.9707   # 서울역
+37.4979    # 강남역
+127.0276   # 강남역
+35.1151    # 부산역
+129.0422   # 부산역
+37.5665    # 서울시청(지도 기본 가운데)
+126.978    # 서울시청(지도 기본 가운데)
+
+# 기상청 격자 변환 테스트의 시·구 대표 지점(KmaGridTest)
+37.561     # 서울 중구
+126.9975   # 서울 중구
+37.563     # 서울 중구 안의 다른 지점
+126.999    # 서울 중구 안의 다른 지점
+35.1032    # 부산 중구
+129.0345   # 부산 중구
+35.8668    # 대구 중구
+128.6064   # 대구 중구
+35.1597    # 광주
+126.8531   # 광주
+36.3522    # 대전
+127.3836   # 대전
+33.4963    # 제주시
+126.5312   # 제주시
+
+# 기존 테스트가 쓰는 값. 장소가 아니라 선·방향·배치를 만들려고 고른 점이다.
+37.08765   # TripTimelineTest 보간 결과
+37.498     # MapScreenshotTest 경로
+37.5005    # RouteLinePolicyTest 짧은 선
+37.502     # MapScreenshotTest 경로
+37.505     # car_directions.json, KakaoCarRouteApiTest, TripTimelineTest
+37.5202    # transit_routes.json
+37.5277    # CandidatesMapRefitTransitionTest 남쪽 끝
+37.555     # FollowCameraTest, MapLabelMarginTest
+37.556     # FollowCameraTest, MapCameraPolicyTest, MapScreenshotTest
+37.557     # MapCameraPolicyTest
+37.597     # RideCueTest
+126.972    # FollowCameraTest, MapLabelMarginTest, MapScreenshotTest
+126.9725   # CandidatesMapRefitTransitionTest 남쪽 끝
+126.973    # FollowCameraTest, MapCameraPolicyTest
+126.975    # MapCameraPolicyTest, MapScreenshotTest
+126.986    # MapScreenshotTest 경로
+127.001    # 햇빛 따라가기·결과 테스트의 짧은 동서 선
+127.0205   # transit_routes.json
+127.027    # MapScreenshotTest 경로

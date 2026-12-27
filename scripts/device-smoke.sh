@@ -2,21 +2,26 @@
 # 연결된 기기에서 주요 화면 흐름과 전환을 adb + uiautomator로 점검한다(#169).
 # 사용법·판정 기준은 docs/device-smoke.md. 로컬 전용이며 CI에서 돌리지 않는다.
 #
-# 사용법: scripts/device-smoke.sh [-s <serial>] [--apk <apk>] [--flows 1,2,...] [--lock-dir <dir>] [-o <dir>] [--no-capture]
+# 사용법: scripts/device-smoke.sh [-s <serial>] [--apk <apk>] [--expect-version <이름>] [--flows 1,2,...] [--lock-dir <dir>] [-o <dir>] [--no-capture]
 #   -s <serial>       기기 시리얼(없으면 ANDROID_SERIAL, 둘 다 없으면 연결된 기기가 하나일 때 그 기기)
-#   --apk <apk>       점검 전에 이 debug APK를 설치한다(없으면 설치된 앱을 쓴다)
+#   --apk <apk>       점검 전에 이 APK(debug, 또는 릴리스 전 점검의 로컬 release, scripts/local-release-apk.sh)를 덮어 설치한다(없으면 설치된 앱을 쓴다)
+#   --expect-version <이름>  릴리스 전 점검용. 설치(--apk) 뒤 앱이 이 versionName의 release 빌드가 아니면 흐름을 돌리지 않고 끝낸다(예: 0.2.0)
 #   --flows <목록>    돌릴 흐름 번호(쉼표). 기본 1~8 전체
 #   --lock-dir <dir>  공용 기기 잠금 폴더(SMOKE_LOCK_DIR). 시작할 때 만들고 끝나면 지운다. 이미 있으면 기기를 건드리지 않고 끝낸다
 #   -o <dir>          결과 폴더(SMOKE_OUT). 기본 ${TMPDIR:-/tmp}/sun-seat-device-smoke/<시각>. 저장소 안에 두지 않는다
 #   --no-capture      실패한 흐름의 화면 캡처를 남기지 않는다
 # 환경 변수: ADB(adb 경로), ANDROID_SERIAL, SMOKE_LOCK_DIR, SMOKE_OUT, SMOKE_FORCE_3D=1(에뮬레이터에서도 흐름 6·7 실행)
 #
-# 종료 코드: 0 모든 흐름 통과(건너뜀 포함), 1 실패한 흐름 있음, 2 사용법 오류, 3 기기를 쓸 수 없음(잠금 사용 중·연결 없음·잠금 화면), 4 입력하려는데 다른 앱이 앞에 있어 멈춤(공용 기기)
+# 종료 코드: 0 모든 흐름 통과(건너뜀 포함), 1 실패한 흐름 있음, 2 사용법 오류, 3 기기를 쓸 수 없음(잠금 사용 중·연결 없음·잠금 화면·설치 실패·앱 버전 다름), 4 입력하려는데 다른 앱이 앞에 있어 멈춤(공용 기기)
 #
 # 기기에 하는 일: 앱 강제 종료·실행, 탭·끌기·뒤로 가기, 글자 크기(font_scale)·회전(accelerometer_rotation, user_rotation)
 # 임시 변경. 바꾼 설정은 끝날 때(실패·중단 포함) 원래 값으로 되돌린다. adb connect/disconnect/kill-server는 쓰지 않는다.
 # 검색어는 공개 장소(서울역 → 강남역)만 쓴다. 앱의 최근 장소 목록에 이 두 곳이 남는다.
 set -uo pipefail
+[ "${BASH_VERSINFO[0]:-0}" -ge 4 ] || { echo "bash 4 이상이 필요하다(macOS 기본 /bin/bash 3.2는 안 된다. brew install bash)" >&2; exit 2; }
+# #251: awk·grep·sed가 사용자 로캘을 따르지 않게 한다. macOS awk는 문자열 ==를 로캘 정렬 규칙으로 비교해
+# en_US.UTF-8에서 "출발"과 "도착"을 같다고 본다. C 로캘은 바이트로 비교하고, 한글은 바이트 그대로 읽고 쓴다.
+export LC_ALL=C
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'   # Git Bash가 /sdcard 같은 기기 경로를 Windows 경로로 바꾸지 않게 한다
 
 PKG=com.sunseat.app
@@ -28,16 +33,18 @@ DEST_PICK='^강남역( |$)'
 
 serial=${ANDROID_SERIAL:-}
 apk=""
+expect_version=""
 flows="1,2,3,4,5,6,7,8"
 lock_dir=${SMOKE_LOCK_DIR:-}
 out=${SMOKE_OUT:-}
 capture=1
 
-usage() { sed -n '4,11p' "$0" >&2; exit 2; }
+usage() { sed -n '4,12p' "$0" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case $1 in
     -s) serial=${2:-}; shift 2 ;;
     --apk) apk=${2:-}; shift 2 ;;
+    --expect-version) expect_version=${2:-}; [ -n "$expect_version" ] || { echo "--expect-version에 versionName을 준다(예: 0.2.0)" >&2; exit 2; }; shift 2 ;;
     --flows) flows=${2:-}; shift 2 ;;
     --lock-dir) lock_dir=${2:-}; shift 2 ;;
     -o) out=${2:-}; shift 2 ;;
@@ -46,7 +53,9 @@ while [ $# -gt 0 ]; do
     *) echo "알 수 없는 인자: $1" >&2; usage ;;
   esac
 done
-case ",$flows," in *[!0-9,]*) echo "--flows는 1~8 숫자를 쉼표로 이은 값이다" >&2; exit 2 ;; esac
+# 흐름 번호는 1~8만 받는다. 빈 값이나 없는 번호로 흐름 0개가 돌아 통과(종료 코드 0)로 끝나지 않게 한다.
+case ",$flows," in *[!0-9,]*|,,) echo "--flows는 1~8 숫자를 쉼표로 이은 값이다" >&2; exit 2 ;; esac
+for f in ${flows//,/ }; do case $f in [1-8]) ;; *) echo "--flows는 1~8 숫자를 쉼표로 이은 값이다(받은 값: $f)" >&2; exit 2 ;; esac; done
 
 # ---------- adb ----------
 if [ -z "${ADB:-}" ]; then
@@ -69,8 +78,9 @@ fi
 printf '%s\n' "$devices" | grep -qxF "$serial" || { echo "연결된 기기 목록에 지정한 기기가 없다(adb devices 확인)" >&2; exit 3; }
 a() { "$ADB" -s "$serial" "$@"; }
 # 공용 기기: 입력(누름·끌기·글자·키)을 보내기 전마다 앞에 있는 앱이 이 앱인지 본다. 다른 앱이 앞에 있으면 입력 없이 멈춘다(종료 코드 4).
+app_front() { "$ADB" -s "$serial" shell dumpsys activity activities 2>/dev/null | grep 'topResumedActivity' | grep -q "$PKG/"; }
 front_or_exit() {
-  "$ADB" -s "$serial" shell dumpsys activity activities 2>/dev/null | grep 'topResumedActivity' | grep -q "$PKG/" && return 0
+  app_front && return 0
   printf '다른 앱이 앞에 있어 입력을 보내지 않고 멈춘다(%s)\n' "$*" >&2
   exit 4
 }
@@ -144,22 +154,41 @@ if [ -n "$apk" ]; then
   abi=()
   # 카카오 지도 SDK는 arm 라이브러리만 있다. x86_64 에뮬레이터는 arm64 변환으로 설치해야 지도가 뜬다.
   sh_ getprop ro.product.cpu.abilist | grep -q arm64-v8a && abi=(--abi arm64-v8a)
-  a install -r "${abi[@]}" "$local_apk" >"$out/install.txt" 2>&1 || { cat "$out/install.txt" >&2; echo "설치 실패" >&2; exit 3; }
+  if ! a install -r "${abi[@]}" "$local_apk" >"$out/install.txt" 2>&1; then
+    cat "$out/install.txt" >&2; echo "설치 실패" >&2
+    # debug 빌드와 release 빌드는 서명이 달라 서로 덮어 설치되지 않는다. 지우면 저장한 설정·장소가 사라지므로 스크립트는 지우지 않는다.
+    grep -q INSTALL_FAILED_UPDATE_INCOMPATIBLE "$out/install.txt" &&
+      echo "기기에 서명이 다른 빌드(debug ↔ release)가 깔려 있다. 앱을 지워도 되는지 확인한 뒤 직접 지우고 다시 실행한다(docs/device-smoke.md \"릴리스 전 점검\")" >&2
+    exit 3
+  fi
 fi
-sh_ pm path "$PKG" | grep -q . || { echo "$PKG이 설치되어 있지 않다(--apk로 debug APK를 준다)" >&2; exit 3; }
+sh_ pm path "$PKG" | grep -q . || { echo "$PKG이 설치되어 있지 않다(--apk로 APK를 준다)" >&2; exit 3; }
+pkg_info=$(sh_ dumpsys package "$PKG")
+app_version=$(printf '%s\n' "$pkg_info" | awk -F= '/versionName=/ {print $2; exit}')
+app_code=$(printf '%s\n' "$pkg_info" | grep -o 'versionCode=[0-9]*' | head -1 | cut -d= -f2)
+app_build=release; printf '%s\n' "$pkg_info" | grep -q 'flags=\[.* DEBUGGABLE' && app_build=debug
+if [ -n "$expect_version" ] && [ "$app_version" != "$expect_version" ]; then
+  echo "설치된 앱 versionName이 ${app_version:-(없음)}이다. 기대한 값은 $expect_version 이다(--apk로 점검할 APK를 준다)" >&2
+  exit 3
+fi
+if [ -n "$expect_version" ] && [ "$app_build" != release ]; then
+  echo "설치된 앱이 debug 빌드다. 릴리스 전 점검은 scripts/local-release-apk.sh로 만든 release APK로 한다(--apk로 준다)" >&2
+  exit 3
+fi
 density=$(sh_ wm density | awk -F': ' '/Override/ {o=$2} /Physical/ {p=$2} END {print (o!="" ? o : p)}')
 dp() { echo $(( $1 * 160 / density )); }   # px → dp
 px() { echo $(( $1 * density / 160 )); }   # dp → px
 
 # ---------- 화면 읽기 ----------
-# dump: 화면 노드를 $out/screen.tsv(아이디 글자 설명 x1 y1 x2 y2 enabled)로 만든다.
+screen_read() { grep -q '<hierarchy' "$out/screen.xml"; }   # 마지막 dump가 화면을 읽었는가
+# dump: 화면 노드를 $out/screen.tsv(아이디 글자 설명 x1 y1 x2 y2 enabled 클래스 focused)로 만든다.
 dump() {
   local i
   for i in 1 2 3 4 5 6; do
     sh_ rm -f /sdcard/sunseat-smoke.xml
     sh_ uiautomator dump /sdcard/sunseat-smoke.xml >/dev/null 2>&1
     a exec-out cat /sdcard/sunseat-smoke.xml > "$out/screen.xml" 2>/dev/null
-    grep -q '<hierarchy' "$out/screen.xml" && break
+    screen_read && break
     sleep 1
   done
   sh_ rm -f /sdcard/sunseat-smoke.xml
@@ -167,7 +196,7 @@ dump() {
     function attr(n,   s) { if (match($0, " " n "=\"[^\"]*\"")) { s = substr($0, RSTART + length(n) + 3, RLENGTH - length(n) - 4)
         gsub(/&#10;/, " ", s); gsub(/&quot;/, "\"", s); gsub(/&lt;/, "<", s); gsub(/&gt;/, ">", s); gsub(/&amp;/, "\\&", s); gsub(/\t/, " ", s); return s } return "" }
     /^<node / { b = attr("bounds"); gsub(/[\[\]]/, " ", b); gsub(/,/, " ", b); split(b, p, " ")
-      print attr("resource-id"), attr("text"), attr("content-desc"), p[1]+0, p[2]+0, p[3]+0, p[4]+0, attr("enabled") }' > "$out/screen.tsv"
+      print attr("resource-id"), attr("text"), attr("content-desc"), p[1]+0, p[2]+0, p[3]+0, p[4]+0, attr("enabled"), attr("class"), attr("focused") }' > "$out/screen.tsv"
 }
 # 첫 번째로 맞는 노드의 "x1 y1 x2 y2". 열 1=아이디, 2=글자, 3=설명. 없으면 빈 줄과 실패.
 find_node() { awk -F'\t' -v c="$1" -v re="$2" '$c ~ re { print $4, $5, $6, $7; f=1; exit } END { exit !f }' "$out/screen.tsv"; }
@@ -182,9 +211,11 @@ drag() { sh_ input touchscreen swipe "$1" "$2" "$3" "$4" "${5:-800}"; }   # 지�
 motion() { [ "$1" = DOWN ] && front_or_exit "motionevent DOWN"; sh_ input motionevent "$@" 2>&1 | grep -qiE "error|unknown|usage" && return 1; return 0; }   # 누른 채 움직이기(Android 11+)
 alive() { sh_ pidof "$PKG" | grep -q .; }
 # 지도 카메라 debug 로그(#168)의 마지막 줄에서 경로 외곽 상자와 표식 상자(px)만 꺼낸다. 로그가 없으면 빈 문자열.
-footprints() { "$ADB" -s "$serial" logcat -d -s SunSeatMapCamera:D 2>/dev/null | tr -d '\r' | grep -o 'route=.*' | tail -1; }
+# 지금 떠 있는 앱 프로세스의 로그만 본다. 앞 실행(다른 빌드 포함)의 줄이 버퍼에 남아 있어도 섞이지 않는다. 공용 기기라 버퍼를 지우지 않는다.
+app_log() { local pid; pid=$(sh_ pidof "$PKG" | awk '{print $1}'); [ -n "$pid" ] || return 0; "$ADB" -s "$serial" logcat -d --pid="$pid" -s SunSeatMapCamera:D 2>/dev/null | tr -d '\r'; }
+footprints() { app_log | grep -o 'route=.*' | tail -1; }
 # 지도 카메라 debug 로그의 마지막 줄(모드부터). 로그가 없으면 빈 문자열.
-camera_line() { "$ADB" -s "$serial" logcat -d -s SunSeatMapCamera:D 2>/dev/null | tr -d '\r' | grep -o 'mode=.*' | tail -1; }
+camera_line() { app_log | grep -o 'mode=.*' | tail -1; }
 # #181: 첫 지도 맞춤이 적용되고 카메라가 멈출 때까지 기다린다: 마지막 줄이 mode=Fitted(...)이고 2초 뒤에도 같다. 시간(초) 안에 안 되면 1.
 wait_fitted() {
   local end=$(( SECONDS + ${1:-20} )) prev="" cur
@@ -228,18 +259,90 @@ failed_checks=()
 lt() { [ "$1" -le "$2" ] && echo 0 || echo 1; }   # a ≤ b
 
 # ---------- 공통 준비 ----------
+# #300: 앱을 열 때 뜨는 바뀐 점 대화상자(#221)는 입력 화면을 가린다. 리소스 ID(whats_new_dialog)로 찾아 뒤로 가기로 닫고
+# 결과에 한 줄 남긴다(릴리스 점검에서 대화상자가 떴다는 근거). 닫혔는지는 읽은 화면으로만 판단한다. 닫히지 않았거나 확인하지 못했으면
+# input_problem에 남기고 실패한다. 닫힌 뒤의 덤프가 옛 화면일 수 있어, 뒤로 가기 한 번마다 화면을 세 번까지 읽고 그래도 남아 있을 때만
+# 다시 보낸다(최대 3번). 이미 닫혔는데 또 보내면 입력 화면이 받아 앱이 뒤로 물러난다. 화면을 읽지 못했을 때도 다시 보내지 않는다.
+# #302: 대화상자가 없는 화면이어도 앱이 앞에 없으면(종료되었거나 물러나 홈 화면을 읽음) 닫았다고 적지 않고 input_problem에 남긴다.
+# 새 버전 알림(update_notice, #219)은 대화상자가 아니라 입력 화면 안의 한 줄이라 가리지 않는다. 처음 본 한 번만 적고 그대로 둔다.
+notice_logged=0
+start_dialog() { # 지금 화면(screen.tsv)을 본다. 대화상자를 닫았거나 없으면 0, 닫지 못했으면 1
+  if [ "$notice_logged" = 0 ] && has_id update_notice; then
+    log "   새 버전 알림(update_notice)이 입력 화면에 떠 있다. 대화상자가 아니라 그대로 둔다"; notice_logged=1
+  fi
+  has_id whats_new_dialog || return 0
+  local back look
+  for back in 1 2 3; do
+    sh_ input keyevent KEYCODE_BACK
+    for look in 1 2 3; do
+      sleep 1; dump
+      if screen_read && ! has_id whats_new_dialog; then
+        app_front || { input_problem="바뀐 점 대화상자(whats_new_dialog)를 닫으려고 뒤로 가기를 보낸 뒤 앱이 앞에 없었다(종료되었거나 뒤로 물러남)"; return 1; }
+        log "   바뀐 점 대화상자(${app_version:-?})를 닫았다(whats_new_dialog, 앱을 열 때)"; return 0
+      fi
+    done
+    screen_read || { input_problem="뒤로 가기를 보낸 뒤 화면을 읽지 못해 바뀐 점 대화상자(whats_new_dialog)가 닫혔는지 확인하지 못했다"; return 1; }
+  done
+  input_problem="바뀐 점 대화상자(whats_new_dialog)가 뒤로 가기 3번에도 닫히지 않고 남아 있었다"
+  return 1
+}
+wait_ready() { # 아이디 시간(초). wait_id와 같되 시작 대화상자를 닫으며 기다린다
+  local end=$(( SECONDS + $2 ))
+  while [ $SECONDS -lt $end ]; do
+    dump; start_dialog || return 1
+    has_id "$1" && return 0; alive || return 1; sleep 1
+  done
+  return 1
+}
 launch() {
   sh_ am force-stop "$PKG"
   sh_ am start -n "$ACTIVITY" >/dev/null
-  wait_id input_map 30 && wait_id journey_header 10
+  input_problem=""
+  wait_ready input_map 30 && wait_ready journey_header 10
+}
+# 검색 칸(EditText)의 글자와 포커스. 칸이 없으면 실패.
+search_box() { awk -F'\t' '$9 == "android.widget.EditText" { print $4, $5, $6, $7; f=1; exit } END { exit !f }' "$out/screen.tsv"; }
+search_text() { awk -F'\t' '$9 == "android.widget.EditText" { print $2; exit }' "$out/screen.tsv"; }
+search_focused() { awk -F'\t' '$9 == "android.widget.EditText" && $10 == "true" { f=1; exit } END { exit !f }' "$out/screen.tsv"; }
+# #266: 기기에서 `input text`의 뒤쪽 글자가 칸에 닿지 않은 적이 있다(`Gang`, `Gangnam Stati`, 흐름 8). 칸에 포커스가 간 뒤
+# 넣고, 칸의 글자를 읽어 검색어와 다르면 지우고 다시 넣는다(세 번까지). 끝내 다르면 input_problem에 넣으려던 글자와 들어간 글자를 남긴다.
+input_problem=""
+clear_search() { # 칸 글자 수: 끝으로 가서 그만큼(+2) 지운다
+  local keys=(KEYCODE_MOVE_END) k
+  for (( k = 0; k < $1 + 2; k++ )); do keys+=(KEYCODE_DEL); done
+  sh_ input keyevent "${keys[@]}"
+}
+type_query() { # 검색어
+  local try got="" prev i focused=1
+  for i in 1 2 3 4 5; do dump; search_focused && break; [ $i = 2 ] && { local box; box=$(search_box) && tap "$box"; }; sleep 1; done
+  search_box >/dev/null || { input_problem="검색 칸(EditText)이 화면에 없다"; return 1; }
+  search_focused || { focused=0; note "검색 칸에 포커스가 가지 않은 채 넣는다"; }
+  for try in 1 2 3; do
+    dump; got=$(search_text)
+    # 앞 검색어가 남아 있으면(장소를 바꾸는 검색은 지금 이름으로 열린다) 지운다
+    if [ -n "$got" ]; then
+      clear_search ${#got}; dump; got=$(search_text)
+      [ -z "$got" ] || note "검색 칸을 다 지우지 못했다(남은 글자 '$got')"
+    fi
+    sh_ input text "${1// /%s}"
+    # 칸 글자가 검색어와 같으면 끝. 다르면 두 번 잇달아 같은 글자를 읽을 때까지(늦게 반영되는 글자를 기다린다) 최대 5번 본다.
+    prev=$'\n'
+    for i in 1 2 3 4 5; do dump; got=$(search_text); [ "$got" = "$1" ] && return 0; [ "$got" = "$prev" ] && break; prev=$got; sleep 1; done
+    note "검색어가 다르게 들어갔다($try번째): 넣으려던 글자 '$1', 들어간 글자 '$got'$([ $try -lt 3 ] && echo ' — 지우고 다시 넣는다')"
+  done
+  input_problem="넣으려던 글자 '$1', 들어간 글자 '$got'(3번 넣음$([ $focused = 0 ] && echo ', 검색 칸 포커스 없음'))"
+  return 1
 }
 pick_place() { # 필드 라벨 검색어 고를 글자(정규식)
   local b
-  dump; b=$(awk -F'\t' -v l="$1" '$2 == l { print $4, $5, $6, $7; exit }' "$out/screen.tsv")
-  [ -n "$b" ] || return 1
+  input_problem=""
+  # 바뀐 점 대화상자가 입력 화면보다 늦게 뜰 수 있다(#300). 칸을 누르기 전에 한 번 더 본다.
+  dump; start_dialog || return 1
+  b=$(awk -F'\t' -v l="$1" '$2 == l { print $4, $5, $6, $7; exit }' "$out/screen.tsv")
+  [ -n "$b" ] || { input_problem="입력 화면에 '$1' 칸이 없다"; return 1; }
   tap "$b"; sleep 2
-  sh_ input text "${2// /%s}"
-  wait_text "$3" 20 || return 1
+  type_query "$2" || return 1
+  wait_text "$3" 20 || { input_problem="'$2' 검색 결과에 고를 장소가 없다"; return 1; }
   b=$(by_text "$3"); tap "$b"; sleep 2
 }
 to_list() { # 입력 → 서울역 → 강남역 후보 목록
@@ -268,13 +371,13 @@ pick_card() { # 누를 카드 번호: 두 번째 카드가 있으면 그것(선�
 }
 
 log "sun-seat 기기 점검 $(date '+%Y-%m-%d %H:%M')  기기: $(sh_ getprop ro.product.model) / Android $(sh_ getprop ro.build.version.release)$([ $emulator = 1 ] && echo ' (에뮬레이터)')  밀도 ${density}dpi"
-log "앱: $(sh_ dumpsys package $PKG | awk -F= '/versionName/ {print $2; exit}')  흐름: $flows"
+log "앱: $app_version (versionCode $app_code, $app_build 빌드)  흐름: $flows"
 
 # ---------- 흐름 1~5: 후보 목록 ----------
 list_ok=1
 if want 1 || want 2 || want 3 || want 4 || want 5; then
   if ! to_list; then
-    list_ok=0; current=0; log "[FAIL] 준비 — 서울역 → 강남역 후보 목록에 들어가지 못했다"; cp "$out/screen.xml" "$out/setup-fail.xml" 2>/dev/null
+    list_ok=0; current=0; log "[FAIL] 준비 — 서울역 → 강남역 후보 목록에 들어가지 못했다${input_problem:+ ($input_problem)}"; cp "$out/screen.xml" "$out/setup-fail.xml" 2>/dev/null
     for f in 1 2 3 4 5; do want $f && result[$f]=FAIL; done
   fi
 fi
@@ -336,6 +439,7 @@ fi
 
 if [ $list_ok = 1 ] && { want 2 || want 4 || want 5; }; then
   begin 2 "손잡이로 끌어 완전 확장 → 카드 누름 → 미리보기 열림(#162)"
+  card=""   # 손잡이가 없으면 카드를 고르지 못한 채 결과 줄까지 간다(#302)
   dump; s=$(by_id candidates_sheet_handle)
   if [ -n "$s" ]; then
     read -r cx cy <<<"$(center "$s")"
@@ -392,9 +496,10 @@ if want 6 || want 7; then
       card=$(pick_card); tap "$(by_id candidate_time_$card)"
       if wait_id preview_seat 8; then
         tap "$(by_id preview_seat)"
-        if wait_text '^햇빛 따라가기$' 15; then
+        # 결과의 햇빛 따라가기 진입 행(#226): 제목·보조 문구가 한 노드로 묶여 글자 대신 id로 찾는다.
+        if wait_id result_simulation_entry 15; then
           set_setting font_scale 1.5; sleep 3
-          wait_text '^햇빛 따라가기$' 10 && tap "$(by_text '^햇빛 따라가기$')" && wait_id simulation_info_card 20 && sim_ok=1
+          wait_id result_simulation_entry 10 && tap "$(by_id result_simulation_entry)" && wait_id simulation_info_card 20 && sim_ok=1
         fi
       fi
     fi
@@ -418,7 +523,7 @@ if want 6 || want 7; then
         check "$([ -z "$over" ] && echo 0 || echo 1)" "글자가 카드·패널 경계를 넘지 않는다${over:+ ($over)}"
         else check 1 "지도·정보 카드·본문·조작 패널 노드가 모두 있다"; fi
         finish "정보 카드 $(fmt "$ic"), 본문 $(fmt "$de"), 조작 패널 $(fmt "$co")"
-      else failed_checks=("햇빛 따라가기 화면에 들어가지 못했다"); finish ""; fi
+      else failed_checks=("햇빛 따라가기 화면에 들어가지 못했다${input_problem:+ ($input_problem)}"); finish ""; fi
     fi
     set_setting font_scale "$orig_font"; sleep 2
     if want 7; then
@@ -436,7 +541,7 @@ if want 6 || want 7; then
           [ -n "$b" ] && { tap "$b"; sleep 2; dump; ! has_id simulation_follow_row; check $? "따라가기를 누르면 줄이 사라진다"; }
         else check 1 "지도를 끈 뒤 따라가기 줄이 나타난다"; fi
         finish "지도 $(fmt "$mp"), 따라가기 줄 $(fmt "${fr:-}")"
-      else failed_checks=("햇빛 따라가기 화면에 들어가지 못했다"); finish ""; fi
+      else failed_checks=("햇빛 따라가기 화면에 들어가지 못했다${input_problem:+ ($input_problem)}"); finish ""; fi
     fi
   fi
 fi
@@ -444,6 +549,7 @@ fi
 # ---------- 흐름 8: 지도에서 위치 선택 ----------
 if want 8; then
   begin 8 "지도에서 위치 선택 열기·선택(#85)"
+  input_problem=""
   set_setting font_scale "$orig_font"; set_setting user_rotation 0
   if launch && pick_place 도착 "$DEST_QUERY" "$DEST_PICK" && wait_id journey_header 10; then
     dump; before=$(field_value 도착)
@@ -465,7 +571,7 @@ if want 8; then
         check "$([ -n "$after" ] && [ "$after" != "장소 검색" ] && [ "$after" != "$before" ] && echo 0 || echo 1)" "도착지가 지도에서 고른 곳으로 바뀌었다(이름은 출력하지 않음)"
       else check 1 "지도 선택 화면이 열렸다"; fi
     else check 1 "검색 화면에 '지도에서 선택'이 보인다"; fi
-  else check 1 "입력 화면에서 도착지(강남역)를 넣었다"; fi
+  else check 1 "입력 화면에서 도착지(강남역)를 넣었다${input_problem:+ ($input_problem)}"; fi
   finish "지도 선택 열기 → 핀 이동 → 도착지로 선택"
 fi
 

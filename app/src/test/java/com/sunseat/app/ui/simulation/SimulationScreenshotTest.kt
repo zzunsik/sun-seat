@@ -65,6 +65,25 @@ class SimulationScreenshotTest {
     @Test fun startDark() { render(0, true); shot("simulation_start_dark") }
     @Test fun middleLight() { render(6, false); shot("simulation_middle_light") }
     @Test fun middleDark() { render(6, true); shot("simulation_middle_dark") }
+    @Test fun portraitKeepsTimeAndSeatBeforeScene() {
+        render(6,false)
+        val moment=compose.onNodeWithTag("simulation_current_time").fetchSemanticsNode().boundsInRoot
+        val seat=compose.onNodeWithTag("simulation_seat_card").fetchSemanticsNode().boundsInRoot
+        val scene=compose.onNode(hasContentDescription("3D 차량",substring=true)).fetchSemanticsNode().boundsInRoot
+        assertTrue("time precedes seat card",moment.bottom<=seat.top)
+        assertTrue("seat card precedes 3D scene",seat.bottom<=scene.top)
+    }
+    @Test fun speedGroupKeepsSelectionAndIgnoresReselection() {
+        val changes=mutableListOf<Int>()
+        render(6,false,actions=SimulationActions(speed={changes.add(it)}))
+        compose.onNodeWithText("1배").assertIsSelected().performTouchInput {click()}
+        assertTrue(changes.isEmpty())
+        compose.onNodeWithText("4배").performTouchInput {click()}
+        assertEquals(listOf(4),changes)
+        val play=compose.onNodeWithContentDescription("재생").fetchSemanticsNode().boundsInRoot
+        assertEquals(64f*compose.density.density,play.width,1f)
+        assertEquals(play.width,play.height,1f)
+    }
     @Test fun transferLight() { render(10, false); shot("simulation_transfer_light") }
     @Test fun transferDark() { render(10, true); shot("simulation_transfer_dark") }
     @Test fun endLight() { render(23, false); shot("simulation_end_light") }
@@ -74,8 +93,8 @@ class SimulationScreenshotTest {
         render(6, false)
         val app=org.robolectric.RuntimeEnvironment.getApplication()
         val map=compose.onNodeWithContentDescription(app.getString(R.string.map_description,"숲 입구","공원")).fetchSemanticsNode().boundsInRoot
-        // #76: bus labels now carry their estimate status next to the name.
-        val detail=compose.onNodeWithText(app.getString(R.string.simulation_cabin_profile,app.getString(R.string.simulation_bus_name_estimated,app.getString(R.string.simulation_bus)))).fetchSemanticsNode().boundsInRoot
+        // The summary scrolls below the first landscape scene; compare the panel viewport itself.
+        val detail=compose.onNodeWithTag("simulation_details").fetchSemanticsNode().boundsInRoot
         assertTrue("landscape must place map beside details, not squeeze it above",map.right<=detail.left)
         assertTrue(map.height>0)
         val scene=compose.onNode(hasContentDescription("3D 차량",substring=true)).fetchSemanticsNode().boundsInRoot
@@ -164,7 +183,7 @@ class SimulationScreenshotTest {
             }
         } }
         compose.onNodeWithText("2배").performClick()
-        compose.onNodeWithText("재생").performClick()
+        compose.onNodeWithContentDescription("재생").performTouchInput { click() }
         compose.runOnIdle { vm.advance(1000) }
         assertEquals(120_000L, vm.state.value.elapsedMillis)
         compose.onNodeWithContentDescription("재생 시각").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "09:02"))
@@ -224,7 +243,9 @@ class SimulationScreenshotTest {
     @Test fun reducedMotionOffersScrubberOnly() {
         android.provider.Settings.Global.putFloat(org.robolectric.RuntimeEnvironment.getApplication().contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         render(6, false)
-        compose.onNodeWithText("재생").assertDoesNotExist()
+        compose.onNodeWithContentDescription("재생").assertDoesNotExist()
+        compose.onNodeWithContentDescription("일시정지").assertDoesNotExist()
+        compose.onNodeWithTag("simulation_speed_group").assertDoesNotExist()
         compose.onNodeWithContentDescription("재생 시각").assertExists()
     }
 }

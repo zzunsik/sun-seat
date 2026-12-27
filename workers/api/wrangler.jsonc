@@ -8,8 +8,8 @@
   "workers_dev": true,
   // 버전별 미리보기 주소는 쓰지 않는다(외부 API를 부를 수 있는 주소가 늘지 않게).
   "preview_urls": false,
-  // 외부 API 키는 시크릿으로만 넣는다(wrangler secret put KAKAO_REST_API_KEY). 여기나 vars에 값을 적지 않는다.
-  "secrets": { "required": ["KAKAO_REST_API_KEY"] },
+  // 외부 API 키는 시크릿으로만 넣는다(wrangler secret put KAKAO_REST_API_KEY, KMA_API_HUB_KEY). 여기나 vars에 값을 적지 않는다.
+  "secrets": { "required": ["KAKAO_REST_API_KEY", "KMA_API_HUB_KEY"] },
   // 경로 묶음별 IP 호출 제한. 값의 근거는 README.md "호출 제한". 바꾸면 README와 테스트도 함께 고친다.
   // period는 10 또는 60(초)만 된다. 카운터는 Cloudflare 위치(데이터센터)마다 따로이고 근사값이다.
   "ratelimits": [
@@ -18,6 +18,12 @@
       // 계정 안에서 고유한 양의 정수(문자열). 다른 Worker·묶음과 겹치면 카운터를 같이 쓴다.
       "namespace_id": "18901",
       "simple": { "limit": 60, "period": 60 }
+    },
+    {
+      // 기상청 단기예보(#261). 한 IP가 쉬지 않고 불러도 API허브 하루 한도(20,000건)에 못 미치게 둔다.
+      "name": "KMA_RATE_LIMITER",
+      "namespace_id": "18903",
+      "simple": { "limit": 12, "period": 60 }
     }
   ],
   // 위의 최상위 설정이 운영 Worker `api`다(릴리스 빌드가 부른다. main에서 배포, #191).
@@ -27,12 +33,17 @@
   "env": {
     "development": {
       "name": "api-dev",
-      "secrets": { "required": ["KAKAO_REST_API_KEY"] },
+      "secrets": { "required": ["KAKAO_REST_API_KEY", "KMA_API_HUB_KEY"] },
       "ratelimits": [
         {
           "name": "KAKAO_RATE_LIMITER",
           "namespace_id": "18902",
           "simple": { "limit": 60, "period": 60 }
+        },
+        {
+          "name": "KMA_RATE_LIMITER",
+          "namespace_id": "18904",
+          "simple": { "limit": 12, "period": 60 }
         }
       ]
     }

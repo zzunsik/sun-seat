@@ -5,12 +5,17 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,15 +45,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
+import com.sunseat.app.ui.icons.SunSeatIcons
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import com.sunseat.app.ui.text.word
 import com.sunseat.app.ui.text.label
 import com.sunseat.app.R
+import com.sunseat.app.ui.components.WordText
 import com.sunseat.app.domain.LegAdvice
 import com.sunseat.app.domain.LegResult
 import com.sunseat.app.domain.Mode
@@ -59,6 +70,8 @@ import com.sunseat.app.domain.TravelMode
 import com.sunseat.app.domain.TripAdvice
 import com.sunseat.app.domain.TripRequest
 import com.sunseat.app.domain.TripResult
+import com.sunseat.app.domain.weather.TripWeather
+import com.sunseat.app.domain.weather.WeatherNotice
 import com.sunseat.app.ui.components.ChoiceGroup
 import com.sunseat.app.ui.components.ChoiceOption
 import com.sunseat.app.ui.components.DiagramSun
@@ -67,7 +80,6 @@ import com.sunseat.app.ui.components.ExposurePill
 import com.sunseat.app.ui.components.FloatingCapsule
 import com.sunseat.app.ui.components.overlay
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.layout.onSizeChanged
 import com.sunseat.app.ui.components.PrimaryButton
 import com.sunseat.app.ui.components.QuietButton
 import com.sunseat.app.ui.components.SeatSunDiagram
@@ -77,9 +89,12 @@ import com.sunseat.app.ui.components.SunLoader
 import com.sunseat.app.ui.components.SunSpan
 import com.sunseat.app.ui.components.Tick
 import com.sunseat.app.ui.formatDuration
+import com.sunseat.app.ui.theme.CapsuleShape
 import com.sunseat.app.ui.theme.Motion
 import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.Spacing
+import com.sunseat.app.ui.theme.bodyByWords
+import com.sunseat.app.ui.theme.headingByWords
 import com.sunseat.app.ui.theme.SunSeatTheme
 import kotlinx.coroutines.launch
 import java.time.Duration
@@ -96,6 +111,8 @@ data class ResultActions(
     val onRestart: () -> Unit = {},
     val onShare: () -> Unit = {},
     val setGoal: (SunGoal) -> Unit = {},
+    /** 이 경로 저장(#222). 이미 저장했으면 저장한 이름을 알린다. */
+    val onSaveRoute: () -> Unit = {},
 )
 
 internal val TimeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
@@ -114,8 +131,11 @@ internal fun headlineRes(context: android.content.Context, request: TripRequest,
     TripAdvice.NoSun -> (if (result.onlyExcludedRides()) R.string.result_no_outdoor else R.string.result_no_sun) to null
 }
 
-private fun TripResult.onlyExcludedRides(): Boolean = legs.isNotEmpty() &&
+internal fun TripResult.onlyExcludedRides(): Boolean = legs.isNotEmpty() &&
     legs.all { it.advice in setOf(LegAdvice.Walk, LegAdvice.Underground, LegAdvice.UnknownGround) }
+
+/** 자리 결과 이동 경로 카드의 노선 범례 줄(#286). */
+const val RESULT_LINE_LEGEND_TAG = "result_line_legend"
 
 /** 결과 화면: 결론 → (눈부심) → 해 위치 → 앉은 쪽 기준 타임라인 → 구간별. 상태 없음. */
 @Composable
@@ -127,6 +147,8 @@ fun ResultScreen(
     now: java.time.LocalDateTime = java.time.LocalDateTime.now(),
     animateIn: Boolean = true,
     zone: ZoneId = ZoneId.systemDefault(),
+    /** 이 경로 저장(#222): null이면 저장할 수 없는 여정(도착이 현재 위치)이라 숨긴다. true면 이미 저장한 경로. */
+    routeSaved: Boolean? = null,
 ) {
     val scheme = SunSeatTheme.scheme
     val insets = WindowInsets.safeDrawing.asPaddingValues()
@@ -134,27 +156,19 @@ fun ResultScreen(
     val result = state.result
     if (showSchedule) com.sunseat.app.ui.input.TimeSheet(request.departure, request.mode, { showSchedule = false }, actions.onSchedule, now = now)
     Surface(modifier.fillMaxSize(), color = scheme.background, contentColor = scheme.onSurface) {
-        // #172: 떠 있는 위·아래 캡슐(오버레이)의 측정 위치로 본문 여백을 정한다. 고정 여백은 측정 전 첫 프레임 어림으로만 쓴다(큰 글자에서 캡슐이 커져도 처음 화면의 글이 깔리지 않음).
-        var boxHeight by remember { mutableStateOf(0.dp) }
-        var topCapsuleBottom by remember { mutableStateOf(0.dp) }
-        var bottomCapsuleTop by remember { mutableStateOf(0.dp) }
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        val topPadding = if (topCapsuleBottom > 0.dp) topCapsuleBottom + Spacing.l else insets.calculateTopPadding() + Sizes.topCapsuleClearance
-        val bottomPadding = if (bottomCapsuleTop > 0.dp && boxHeight > 0.dp) boxHeight - bottomCapsuleTop + Spacing.l else insets.calculateBottomPadding() + Sizes.bottomCapsuleClearance
-        Box(Modifier.fillMaxSize().onSizeChanged { boxHeight = with(density) { it.height.toDp() } }) {
-            if (result == null) {
-                Loading(insets.calculateTopPadding(), animateIn)
-            } else {
-                ResultContent(request, result, actions, animateIn, zone, topPadding, bottomPadding)
-            }
-
+        // #172: 떠 있는 위·아래 캡슐(오버레이)의 측정 높이로 본문 여백을 정한다(큰 글자에서 캡슐이 커져도 글이 깔리지 않음).
+        // #283: 캡슐을 본문보다 먼저 재서(SubcomposeLayout) 여백과 이름 잘림을 같은 측정에서 안다. 본문 이름 줄이 첫 그림 뒤에
+        // 나타나 결론 카드를 밀지 않고, 첫 프레임에 어림 여백으로 그렸다가 옮기지도 않는다. namesTruncated는 위 캡슐 측정 중에
+        // JourneySummary가 적고 같은 측정의 본문 구성이 읽는다(상태로 두면 한 프레임 늦는다).
+        val namesTruncated = remember { BooleanArray(1) }
+        val topCapsule: @Composable () -> Unit = {
             FloatingCapsule(
                 Modifier
-                    .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    // 위 캡슐 슬롯은 위·옆 인셋만 받는다(아래 인셋까지 받으면 슬롯 높이로 구한 본문 위 여백이 내비게이션 바만큼 커진다).
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     .padding(horizontal = Spacing.m, vertical = Spacing.s)
                     .fillMaxWidth()
-                    .overlay("result_journey_capsule") { _, bottom -> topCapsuleBottom = bottom },
+                    .overlay("result_journey_capsule"),
             ) {
                 Row(Modifier.padding(Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = actions.onBack) {
@@ -171,33 +185,117 @@ fun ResultScreen(
                             state.departure.atZone(zone).format(TimeFormat),
                         ),
                         Modifier.weight(1f).testTag("result_journey_bar"),
+                        onNamesTruncated = { namesTruncated[0] = it },
                     )
                     IconButton(onClick = { showSchedule = true }) { Icon(painterResource(R.drawable.ic_ms_schedule), stringResource(R.string.input_time_title)) }
                 }
             }
-
+        }
+        val bottomCapsule: @Composable () -> Unit = {
             if (result != null) {
                 FloatingCapsule(
                     Modifier
-                        .align(Alignment.BottomCenter)
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        // 아래 캡슐 슬롯은 아래·옆 인셋만 받는다(위 인셋까지 받으면 본문 아래 여백이 상태 표시줄만큼 커진다).
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                         .padding(horizontal = Spacing.m, vertical = Spacing.m)
                         .fillMaxWidth()
-                        .overlay("result_actions_capsule") { top, _ -> bottomCapsuleTop = top },
+                        .overlay("result_actions_capsule"),
                 ) {
-                    Row(Modifier.padding(Spacing.s), horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
-                        QuietButton(onClick = actions.onRestart, modifier = Modifier.weight(1f)) {
-                            Icon(painterResource(R.drawable.ic_ms_refresh), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
-                            Spacer(Modifier.size(Spacing.s))
-                            Text(stringResource(R.string.result_restart), style = MaterialTheme.typography.labelLarge)
-                        }
-                        PrimaryButton(onClick = actions.onShare, modifier = Modifier.weight(1f)) {
-                            Icon(painterResource(R.drawable.ic_ms_share), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
-                            Spacer(Modifier.size(Spacing.s))
-                            Text(stringResource(R.string.result_share), style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
+                    // #231: 버튼 글자는 한 줄로 두고, 두 버튼이 반씩 나란히 들어가지 않으면 위아래로 쌓는다(DESIGN 4.4).
+                    ActionPair(
+                        first = {
+                            QuietButton(onClick = actions.onRestart, modifier = Modifier.testTag("result_restart_button")) {
+                                Icon(painterResource(R.drawable.ic_ms_refresh), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
+                                Spacer(Modifier.size(Spacing.s))
+                                Text(stringResource(R.string.result_restart), style = MaterialTheme.typography.labelLarge, softWrap = false)
+                            }
+                        },
+                        second = {
+                            PrimaryButton(onClick = actions.onShare, modifier = Modifier.testTag("result_share_button")) {
+                                Icon(painterResource(R.drawable.ic_ms_share), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
+                                Spacer(Modifier.size(Spacing.s))
+                                Text(stringResource(R.string.result_share), style = MaterialTheme.typography.labelLarge, softWrap = false)
+                            }
+                        },
+                    )
                 }
+            }
+        }
+        androidx.compose.ui.layout.SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val top = subcompose(ResultScreenSlot.Top, topCapsule).map { it.measure(loose) }
+            val bottom = subcompose(ResultScreenSlot.Bottom, bottomCapsule).map { it.measure(loose) }
+            val showNames = namesTruncated[0]
+            // 슬롯 높이에는 캡슐 바깥 여백(위 Spacing.s·아래 Spacing.m, 시스템 바 쪽 여백 포함)이 들어 있다. 본문 쪽 바깥 여백은 빼고
+            // 캡슐 끝에서 Spacing.l을 둔다(#172의 측정 위치 기준과 같은 값).
+            val topPadding = (top.maxOf { it.height } - Spacing.s.roundToPx()).toDp() + Spacing.l
+            val bottomPadding = if (bottom.isEmpty()) insets.calculateBottomPadding() + Sizes.bottomCapsuleClearance
+                else (bottom.maxOf { it.height } - Spacing.m.roundToPx()).toDp() + Spacing.l
+            val body = subcompose(ResultScreenSlot.Body) {
+                if (result == null) {
+                    Loading(insets.calculateTopPadding(), animateIn)
+                } else {
+                    ResultContent(request, result, actions, animateIn, zone, topPadding, bottomPadding, routeSaved, state.weather, showNames)
+                }
+            }.map { it.measure(constraints) }
+            val width = constraints.maxWidth
+            val height = constraints.maxHeight
+            layout(width, height) {
+                // 그리는 순서: 본문 → 위 캡슐 → 아래 캡슐(캡슐이 본문 위에 뜬다).
+                body.forEach { it.place(0, 0) }
+                top.forEach { it.place((width - it.width) / 2, 0) }
+                bottom.forEach { it.place((width - it.width) / 2, height - it.height) }
+            }
+        }
+    }
+}
+
+private enum class ResultScreenSlot { Top, Body, Bottom }
+
+/** 테스트가 결과 본문의 위·아래 여백(캡슐 측정값에서 구한 값)을 읽는 의미 속성(낭독에는 쓰이지 않는다, #283). */
+val ResultBodyPaddingKey = androidx.compose.ui.semantics.SemanticsPropertyKey<Pair<Dp, Dp>>("ResultBodyPadding")
+
+/**
+ * 두 행동을 같은 폭으로 나란히 둔다. 어느 한쪽이 반 폭에 한 줄로 들어가지 않으면 위아래에 쌓는다.
+ * 판단은 실제 측정 폭과 버튼의 한 줄 폭(글자 크기 반영)으로 한다(DESIGN 4.4 재배치 우선).
+ * 쌓으면 감싸는 캡슐이 높아져 모서리 곡선이 커지므로, 버튼을 좌우로 (캡슐 높이 − 버튼 높이)/2만큼 들여
+ * 버튼 모서리와 캡슐 곡선 사이에도 [padding]만큼 여백이 남게 한다.
+ */
+@Composable
+private fun ActionPair(first: @Composable () -> Unit, second: @Composable () -> Unit, modifier: Modifier = Modifier,
+    padding: Dp = Spacing.s, gap: Dp = Spacing.s) {
+    androidx.compose.ui.layout.Layout(contents = listOf(first, second), modifier = modifier) { (firsts, seconds), constraints ->
+        val width = constraints.maxWidth
+        val padPx = padding.roundToPx()
+        val gapPx = gap.roundToPx()
+        val a = firsts.first()
+        val b = seconds.first()
+        val inner = (width - 2 * padPx).coerceAtLeast(0)
+        val half = ((inner - gapPx) / 2).coerceAtLeast(0)
+        val sideBySide = a.maxIntrinsicWidth(Constraints.Infinity) <= half && b.maxIntrinsicWidth(Constraints.Infinity) <= half
+        if (sideBySide) {
+            val each = Constraints(minWidth = half, maxWidth = half)
+            val pa = a.measure(each)
+            val pb = b.measure(each)
+            val rowHeight = maxOf(pa.height, pb.height)
+            layout(width, rowHeight + 2 * padPx) {
+                pa.placeRelative(padPx, padPx + (rowHeight - pa.height) / 2)
+                pb.placeRelative(width - padPx - half, padPx + (rowHeight - pb.height) / 2)
+            }
+        } else {
+            val buttonHeight = maxOf(a.minIntrinsicHeight(inner), b.minIntrinsicHeight(inner))
+            val total = 2 * buttonHeight + gapPx + 2 * padPx
+            val curveInset = maxOf(padPx, (total - buttonHeight) / 2).coerceAtMost(width / 4)
+            // 들인 폭에 한 줄 라벨이 들어가지 않을 만큼 글자가 크면 들이지 않고 안쪽 여백만 둔다(잘림 방지).
+            val labelWidth = maxOf(a.maxIntrinsicWidth(Constraints.Infinity), b.maxIntrinsicWidth(Constraints.Infinity))
+            val inset = if (labelWidth <= width - 2 * curveInset) curveInset else padPx
+            val stackWidth = (width - 2 * inset).coerceAtLeast(0)
+            val full = Constraints(minWidth = stackWidth, maxWidth = stackWidth)
+            val pa = a.measure(full)
+            val pb = b.measure(full)
+            layout(width, padPx + pa.height + gapPx + pb.height + padPx) {
+                pa.placeRelative(inset, padPx)
+                pb.placeRelative(inset, padPx + pa.height + gapPx)
             }
         }
     }
@@ -226,6 +324,10 @@ private fun ResultContent(
     zone: ZoneId,
     topPadding: Dp,
     bottomPadding: Dp,
+    routeSaved: Boolean? = null,
+    weather: TripWeather? = null,
+    /** #283: 위 캡슐에서 출발·도착 이름이 잘렸으면 본문 맨 위에 전체 이름 줄을 둔다. */
+    showJourneyNames: Boolean = false,
 ) {
     val scheme = SunSeatTheme.scheme
     val reduce = SunSeatTheme.reduceMotion || !animateIn
@@ -247,15 +349,22 @@ private fun ResultContent(
     val sit = result.advice as? TripAdvice.Sit
     val noSun = result.advice == TripAdvice.NoSun
     var index = 0
+    // #233: 결론 문장·카드 제목은 어절 사이에서만 줄을 바꾼다(DESIGN 4.4).
+    val cardTitle = MaterialTheme.typography.titleMedium.headingByWords()
+    // #243: 해 방향·앉은 쪽 카드 설명 글도 어절 사이에서만 줄을 바꾼다.
+    val cardBody = MaterialTheme.typography.bodyMedium.bodyByWords()
+    val cardNote = MaterialTheme.typography.bodySmall.bodyByWords()
 
     Column(
         Modifier
             .fillMaxSize()
+            .semantics { this[ResultBodyPaddingKey] = topPadding to bottomPadding }
             .verticalScroll(rememberScrollState())
             .padding(horizontal = Spacing.screen)
             .padding(top = topPadding, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
+        if (showJourneyNames) JourneyNames(request.origin.name, request.destination.name)
         Stagger(shown, index++) {
             SectionCard {
                 val hasAdvice = result.advice is TripAdvice.Sit || result.advice == TripAdvice.Mixed
@@ -267,16 +376,16 @@ private fun ResultContent(
                     )
                 }
                 val (res, arg) = headlineRes(androidx.compose.ui.platform.LocalContext.current, request, result)
-                Text(
+                WordText(
                     if (arg != null) stringResource(res, arg) else stringResource(res),
-                    style = MaterialTheme.typography.headlineMedium.copy(lineBreak = LineBreak.Heading),
+                    style = MaterialTheme.typography.headlineMedium.headingByWords(),
                     color = scheme.onSurface,
                     modifier = Modifier.semantics { heading() },
                 )
                 when {
                     noSun -> {
                         Text(stringResource(if (result.onlyExcludedRides()) R.string.result_no_outdoor_detail else R.string.result_no_sun_detail), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                        PrimaryButton(onClick = actions.onRestart, modifier = Modifier.fillMaxWidth()) {
+                        QuietButton(onClick = actions.onRestart, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(if (result.onlyExcludedRides()) R.string.result_find_route else R.string.result_change_time), style = MaterialTheme.typography.labelLarge)
                         }
                     }
@@ -286,14 +395,19 @@ private fun ResultContent(
                         }
                         if (hasAdvice) {
                             Text(stringResource(R.string.result_if_followed), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
-                            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                                ExposurePill(Exposure.Shade, stringResource(R.string.result_shade, formatDuration(Duration.ofMinutes(shadeMin.value.toLong()), zeroOk = true)))
-                                ExposurePill(Exposure.Sun, stringResource(R.string.result_sun, formatDuration(Duration.ofMinutes(sunMin.value.toLong()), zeroOk = true)))
-                            }
+                            ExposureTiles(
+                                shade = formatDuration(Duration.ofMinutes(shadeMin.value.toLong()), zeroOk = true),
+                                sun = formatDuration(Duration.ofMinutes(sunMin.value.toLong()), zeroOk = true),
+                                // 최종 숫자 폭으로 배치해 숫자 애니메이션 도중 타일이 재배치되지 않는다.
+                                shadeTarget = formatDuration(result.shadeIfFollowed, zeroOk = true),
+                                sunTarget = formatDuration(result.sunIfFollowed, zeroOk = true),
+                            )
                         }
                         if (!result.aheadSun.isZero) {
                             ExposurePill(Exposure.Sun, stringResource(R.string.result_ahead_sun, formatDuration(result.aheadSun)))
                         }
+                        // #263: 날씨 안내는 결론·숫자 타일 아래에 늦게 붙는다. 위쪽은 밀리지 않고 아래 묶음만 내려간다(DESIGN 12.4).
+                        WeatherSummaryAppear(result, weather, reduce)
                         ChoiceGroup(
                             label = stringResource(R.string.common_sun),
                             options = listOf(ChoiceOption(stringResource(R.string.input_goal_avoid)), ChoiceOption(stringResource(R.string.input_goal_seek))),
@@ -302,12 +416,15 @@ private fun ResultContent(
                         )
                     }
                 }
-                QuietButton(onClick = actions.onSimulation) { Text(stringResource(R.string.simulation_title)) }
+                // 위 선택지 묶음(피하기/받기)의 한 항목으로 읽히지 않게 묶음 사이를 Spacing.xl로 벌린다(#226 디자인 리뷰).
+                SimulationEntryRow(onClick = actions.onSimulation, modifier = Modifier.padding(top = Spacing.xl - Spacing.m))
+                // #222: 여정 저장은 조용한 행동(DESIGN 4.3). 여정 캡슐에 아이콘을 더하면 좁은 화면·큰 글자에서 제목이 단어 중간에서 꺾여 결론 카드 아래에 둔다.
+                if (routeSaved != null) SaveRouteAction(routeSaved, actions.onSaveRoute)
             }
         }
         if (result.glare.isNotEmpty()) {
             Stagger(shown, index++) {
-                SectionCard(title = stringResource(R.string.result_glare_title)) {
+                SectionCard(title = stringResource(R.string.result_glare_title), titleStyle = cardTitle) {
                     Text(stringResource(R.string.result_glare_detail), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                     result.glare.forEach { g ->
                         Text(
@@ -320,15 +437,28 @@ private fun ResultContent(
             }
         }
         Stagger(shown, index++) {
-            SectionCard(title = stringResource(R.string.map_title)) {
+            SectionCard(title = stringResource(R.string.map_title), titleStyle = cardTitle) {
+                val route = com.sunseat.app.domain.Route(result.legs.map { it.leg })
+                // #286: 지도 아래 노선 범례 줄(색 점 + 노선 이름). 지도 이름표가 숨어도 각 색 구간이 어떤 노선인지 화면에 남는다(DESIGN 11.1 안 A).
+                val legend = if (request.mode == TravelMode.TRANSIT) com.sunseat.app.ui.map.routeLineLegend(route) else emptyList()
+                // 지도를 못 쓰면(키 없음·오류) 경로 요약 낭독도 없어지므로, 그때만 범례 줄이 노선을 한 번 읽는다(#286).
+                var mapUnavailable by remember { mutableStateOf(false) }
+                val onMapUnavailable = remember { { mapUnavailable = true } }
                 com.sunseat.app.ui.map.SunSeatMap(
                     com.sunseat.app.ui.map.MapState(
-                        routes = listOf(com.sunseat.app.domain.Route(result.legs.map { it.leg })),
+                        routes = listOf(route),
                         origin = request.origin,
                         destination = request.destination,
+                        // #247: 글자 크기 변경(재구성) 뒤 새 지도의 첫 배율이 틀려도, 다시 잰 배율로 경로를 다시 맞춘다.
+                        refitOnMeasure = true,
+                        lineLegend = legend.isNotEmpty(),
+                        onUnavailable = onMapUnavailable,
                     ),
                     Modifier.fillMaxWidth().height(Sizes.mapHeight),
                 )
+                // 지도를 쓸 수 있으면 낭독하지 않는다: 바로 위 지도의 경로 요약("선택 경로: 버스 402 … 승차 → …")이 같은 노선을 이미 읽는다.
+                if (legend.isNotEmpty()) com.sunseat.app.ui.map.RouteLineLegend(legend, scheme.surfaceContainer, Modifier.testTag(RESULT_LINE_LEGEND_TAG),
+                    spoken = if (mapUnavailable) legend.joinToString(" → ") { it.name } else null)
             }
         }
         result.sunPlacement?.let { placement ->
@@ -338,9 +468,9 @@ private fun ResultContent(
                     SunPlacement.LEFT -> stringResource(R.string.result_sun_side, Side.LEFT.word())
                     SunPlacement.RIGHT -> stringResource(R.string.result_sun_side, Side.RIGHT.word())
                 }
-                SectionCard(title = title) {
+                SectionCard(title = title, titleStyle = cardTitle) {
                     if (placement == SunPlacement.AHEAD) {
-                        Text(stringResource(R.string.result_sun_ahead_detail), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                        WordText(stringResource(R.string.result_sun_ahead_detail), style = cardBody, color = scheme.onSurfaceVariant)
                     }
                     SeatSunDiagram(
                         sun = when (placement) {
@@ -357,9 +487,9 @@ private fun ResultContent(
                 }
             }
             Stagger(shown, index++) {
-                SectionCard(title = stringResource(R.string.result_timeline)) {
-                    if (result.arrival != result.modeledArrival) Text(stringResource(R.string.result_unmodeled_time), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                    Text(stringResource(R.string.result_timeline_detail), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                SectionCard(title = stringResource(R.string.result_timeline), titleStyle = cardTitle) {
+                    if (result.arrival != result.modeledArrival) WordText(stringResource(R.string.result_unmodeled_time), style = cardNote, color = scheme.onSurfaceVariant)
+                    WordText(stringResource(R.string.result_timeline_detail), style = cardNote, color = scheme.onSurfaceVariant)
                     SideTimeline(
                         leftSun = result.leftSpans.map { SunSpan(it.start, it.end) },
                         rightSun = result.rightSpans.map { SunSpan(it.start, it.end) },
@@ -373,19 +503,124 @@ private fun ResultContent(
             }
         }
         Stagger(shown, index) {
-            SectionCard(title = stringResource(R.string.result_legs)) {
+            SectionCard(title = stringResource(R.string.result_legs), titleStyle = cardTitle) {
+                // #263: 자리 추천 구간이 둘 이상일 때만 구간마다 날씨 안내를 두고, 출처는 묶음 끝에 한 번 둔다.
+                val legWeather = weather?.takeIf { showLegWeather(result, it) }
                 result.legs.forEachIndexed { i, leg ->
                     if (i > 0) HorizontalDivider(color = scheme.outlineVariant)
-                    LegRow(leg, request.mode, result.departure, zone, actions.onSettings)
+                    LegRow(leg, request.mode, result.departure, zone, actions.onSettings, legWeather?.notice(leg.index) ?: WeatherNotice.NONE)
+                }
+                // 출처는 마지막 구간이 아니라 묶음 전체의 각주로 읽히게 구분선 아래에 둔다(디자인 리뷰).
+                if (legWeather != null) {
+                    HorizontalDivider(color = scheme.outlineVariant)
+                    WeatherSource(Modifier.testTag("result_legs_weather_source"))
                 }
             }
         }
     }
 }
 
+/** 숫자·라벨의 실제 폭으로 가로/세로 배치를 골라 글자 축소 없이 표시한다. */
 @Composable
-private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: ZoneId, onSettings: () -> Unit) {
+internal fun ExposureTiles(shade: String, sun: String, shadeTarget: String = shade, sunTarget: String = sun) {
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val numberStyle = MaterialTheme.typography.displaySmall
+    val labelStyle = MaterialTheme.typography.labelMedium
+    val shadeLabel = stringResource(R.string.common_shade)
+    val sunLabel = stringResource(R.string.common_sun)
+    val requiredWidth = with(density) {
+        maxOf(
+            measurer.measure(shadeTarget, numberStyle, softWrap = false).size.width.toDp(),
+            measurer.measure(sunTarget, numberStyle, softWrap = false).size.width.toDp(),
+            measurer.measure(shadeLabel, labelStyle, softWrap = false).size.width.toDp() + Sizes.iconSmall + Spacing.s,
+            measurer.measure(sunLabel, labelStyle, softWrap = false).size.width.toDp() + Sizes.iconSmall + Spacing.s,
+        ) + Spacing.xl * 2
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (requiredWidth * 2 + Spacing.s <= maxWidth) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                ExposureTile(Exposure.Shade, shade, shadeLabel, Modifier.weight(1f))
+                ExposureTile(Exposure.Sun, sun, sunLabel, Modifier.weight(1f))
+            }
+        } else {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                ExposureTile(Exposure.Shade, shade, shadeLabel, Modifier.fillMaxWidth())
+                ExposureTile(Exposure.Sun, sun, sunLabel, Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExposureTile(exposure: Exposure, duration: String, label: String, modifier: Modifier = Modifier) {
+    val colors = SunSeatTheme.colors
+    val shade = exposure == Exposure.Shade
+    Surface(
+        modifier.testTag(if (shade) "result_shade_tile" else "result_sun_tile").semantics(mergeDescendants = true) {},
+        shape = MaterialTheme.shapes.medium,
+        color = if (shade) colors.shadeContainer else colors.sunContainer,
+        contentColor = if (shade) colors.onShadeContainer else colors.onSunContainer,
+    ) {
+        Column(Modifier.padding(Spacing.xl), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            Text(duration, style = MaterialTheme.typography.displaySmall)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                Icon(if (shade) SunSeatIcons.Shade else SunSeatIcons.Sun, contentDescription = null, modifier = Modifier.size(Sizes.iconSmall))
+                Text(label, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+/**
+ * 햇빛 따라가기 진입 행(#226). 보조 행동 단계의 선택 톤 면 캡슐을 가로 전체로 편다.
+ * 행 전체가 누름 대상 하나이고 낭독은 제목과 보조 문구를 함께 읽는다. 큰 글자에서는 줄바꿈한다.
+ * docs/DESIGN.md 4.3, 12.4
+ */
+/** 이 경로 저장(#222): 글자 버튼 + 북마크. 저장했으면 채운 북마크와 "저장한 경로"(누르면 저장한 이름을 알린다). */
+@Composable
+private fun SaveRouteAction(saved: Boolean, onClick: () -> Unit) {
+    QuietButton(onClick = onClick, modifier = Modifier.testTag("result_save_route")) {
+        Icon(painterResource(if (saved) R.drawable.ic_ms_bookmark_filled else R.drawable.ic_ms_bookmark), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
+        Spacer(Modifier.size(Spacing.s))
+        Text(stringResource(if (saved) R.string.saved_routes_saved else R.string.saved_routes_save), style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun SimulationEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = SunSeatTheme.scheme
+    Surface(
+        onClick = onClick,
+        shape = CapsuleShape,
+        color = scheme.primaryContainer,
+        contentColor = scheme.onPrimaryContainer,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = Spacing.touch)
+            .testTag("result_simulation_entry")
+            .semantics { role = Role.Button },
+    ) {
+        Row(
+            Modifier.padding(horizontal = Spacing.l, vertical = Spacing.m),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
+        ) {
+            Icon(painterResource(R.drawable.ic_ms_play_arrow), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.simulation_title), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.result_simulation_entry_detail), style = MaterialTheme.typography.bodySmall)
+            }
+            Icon(painterResource(R.drawable.ic_ms_chevron_right), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
+        }
+    }
+}
+
+@Composable
+private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: ZoneId, onSettings: () -> Unit, weather: WeatherNotice = WeatherNotice.NONE) {
+    val scheme = SunSeatTheme.scheme
+    // 구간 설명 글은 어절 사이에서만 줄을 바꾼다. docs/DESIGN.md 4.4 (#254)
+    val legNote = MaterialTheme.typography.bodySmall.bodyByWords()
     val icon = when (leg.leg.mode) {
         Mode.SUBWAY -> R.drawable.ic_ms_directions_subway
         Mode.BUS -> R.drawable.ic_ms_directions_bus
@@ -400,22 +635,23 @@ private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: Z
             Text(formatDuration(leg.leg.duration), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
         when (val a = leg.advice) {
-            LegAdvice.Underground -> Text(stringResource(R.string.result_leg_underground), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-            LegAdvice.UnknownGround -> Text(stringResource(R.string.result_leg_unknown_ground), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-            LegAdvice.Walk -> Text(stringResource(R.string.result_leg_walk), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-            LegAdvice.NoSun -> Text(stringResource(R.string.result_leg_no_sun), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            LegAdvice.Underground -> WordText(stringResource(R.string.result_leg_underground), style = legNote, color = scheme.onSurfaceVariant)
+            LegAdvice.UnknownGround -> WordText(stringResource(R.string.result_leg_unknown_ground), style = legNote, color = scheme.onSurfaceVariant)
+            LegAdvice.Walk -> WordText(stringResource(R.string.result_leg_walk), style = legNote, color = scheme.onSurfaceVariant)
+            LegAdvice.NoSun -> WordText(stringResource(R.string.result_leg_no_sun), style = legNote, color = scheme.onSurfaceVariant)
             LegAdvice.NoDifference -> {
                 Text(stringResource(R.string.result_leg_no_difference), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface)
-                Text(
+                WordText(
                     stringResource(
                         if (leg.leg.mode == Mode.SUBWAY) R.string.result_leg_both else R.string.result_leg_side_window,
                         formatDuration(leg.leftSun, zeroOk = true),
                         formatDuration(leg.rightSun, zeroOk = true),
                     ),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = legNote,
                     color = scheme.onSurfaceVariant,
                 )
                 if (!leg.aheadSun.isZero) ExposurePill(Exposure.Sun, stringResource(R.string.result_ahead_sun, formatDuration(leg.aheadSun)))
+                LegWeatherLine(weather, leg.index)
             }
             is LegAdvice.Sit -> {
                 val subway = leg.leg.mode == Mode.SUBWAY
@@ -429,29 +665,31 @@ private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: Z
                 val got = leg.followedSun ?: leg.sun(a.side)
                 if (got.isZero) ExposurePill(Exposure.Shade, stringResource(R.string.result_leg_shade))
                 else ExposurePill(Exposure.Sun, stringResource(R.string.result_leg_sun, formatDuration(got)))
+                // #263: 구간 결론(노출 알약) 바로 아래. 버스·지하철 모두 "구간 결론 → 날씨 → 세부" 순서다.
+                LegWeatherLine(weather, leg.index)
                 if (subway) {
                     QuietButton(onClick = onSettings) { Text(stringResource(R.string.settings_bench_change)) }
                     listOf(Side.LEFT, Side.RIGHT).forEach { side ->
                         val b = leg.bench(side) ?: return@forEach
-                        Text(
+                        WordText(
                             stringResource(
                                 if (side == a.side) R.string.result_leg_bench_recommended else R.string.result_leg_bench,
                                 side.word(),
                                 formatDuration(b.back, zeroOk = true),
                                 formatDuration(b.front, zeroOk = true),
                             ),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = legNote,
                             color = scheme.onSurfaceVariant,
                         )
                     }
                     if ((leg.bench(a.side)?.front ?: Duration.ZERO) > Duration.ZERO) {
-                        Text(stringResource(R.string.result_subway_front_note), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                        WordText(stringResource(R.string.result_subway_front_note), style = legNote, color = scheme.onSurfaceVariant)
                     }
                 } else {
                     val other = leg.sun(a.side.opposite)
-                    Text(
+                    WordText(
                         stringResource(R.string.result_leg_other, if (other.isZero) stringResource(R.string.common_shade) else stringResource(R.string.result_sun, formatDuration(other))),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = legNote,
                         color = scheme.onSurfaceVariant,
                     )
                 }
@@ -500,6 +738,20 @@ internal fun ticks(departure: Instant, arrival: Instant, zone: ZoneId): List<Tic
     }
     out += Tick(1f, arrival.atZone(zone).format(TimeFormat))
     return out
+}
+
+/** 결론 카드의 날씨 안내 줄. 예보가 늦게 오면 펼치며 나타난다(움직임 줄이기면 바로). 안내가 없으면 자리를 차지하지 않는다. */
+@Composable
+private fun WeatherSummaryAppear(result: TripResult, weather: TripWeather?, reduce: Boolean) {
+    val visible = weather != null && weatherSummaryRes(result, weather) != null
+    // 사라질 때는 움직이지 않는다. 결과가 바뀌면 앞선 안내가 한 프레임도 남지 않는다.
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (reduce) EnterTransition.None else fadeIn(Motion.enterFade(0)) + expandVertically(Motion.enterExpand()),
+        exit = ExitTransition.None,
+    ) {
+        if (weather != null) WeatherSummaryLine(result, weather)
+    }
 }
 
 @Composable

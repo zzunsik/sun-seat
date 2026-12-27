@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -236,6 +237,11 @@ class CandidatesTransitionTest {
     /** 미리보기 중 가로로 돌리면 같은 미리보기를 가로 배치로 그리고, 닫으면 선택 카드가 보이는 목록 패널로 돌아온다(#144). 세로로 돌아와도 같다. */
     @Test fun rotatingWithPreviewKeepsStateAcrossLayouts() {
         val restoration = renderRestorable()
+        // Prepare this rotation test's row without changing the partial sheet anchor or relying on lazy prefetch.
+        // The selections below remain real touch input; drag→tap is covered separately.
+        compose.onNodeWithTag("candidate_list").performScrollToNode(androidx.compose.ui.test.hasTestTag("candidate_3"))
+        settle()
+        compose.onNodeWithTag("candidate_3").assertIsDisplayed()
         tap("candidate_3")
         compose.onNodeWithTag("candidates_preview_sheet").assertExists()
         rotate(restoration, landscape = true)

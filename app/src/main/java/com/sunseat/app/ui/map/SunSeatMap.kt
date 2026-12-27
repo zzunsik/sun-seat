@@ -206,6 +206,7 @@ internal fun MapPlaceholder(state: MapState, modifier: Modifier = Modifier, onDe
         this[MapMarkBoxesKey] = markBoxes
         this[MapHiddenMarksKey] = hiddenMarks
         this[MapVisibleAreaKey] = ScreenBox(viewport.visibleLeft, viewport.visibleTop, viewport.visibleRight, viewport.visibleBottom)
+        this[MapRefitOnMeasureKey] = state.refitOnMeasure
     })
     Canvas(Modifier.fillMaxSize().background(scheme.surfaceContainer)) {
         val cam = camera.shown ?: CameraPosition(com.sunseat.app.domain.LatLng(37.5665, 126.978), FIT_MAX_ZOOM)

@@ -13,6 +13,8 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -20,6 +22,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -183,22 +188,22 @@ class SunSeatFlowTest {
         compose.onNode(hasClickAction() and hasText(ride)).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntil(10_000) {
             compose.mainClock.advanceTimeByFrame()
-            compose.onAllNodesWithText(text(R.string.simulation_pause)).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription(text(R.string.simulation_pause)).fetchSemanticsNodes().isNotEmpty()
         }
         // #56: 진입하면 자동으로 이동한다. 자동 시계를 멈춘 채 프레임을 직접 넘긴다.
-        compose.onNode(hasClickAction() and hasText(text(R.string.simulation_pause))).assertExists()
+        compose.onNode(hasClickAction() and hasContentDescription(text(R.string.simulation_pause))).assertExists()
         val before = scrubLabel()
         compose.mainClock.advanceTimeBy(2_000)
-        compose.onNode(hasClickAction() and hasText(text(R.string.simulation_pause))).performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(hasClickAction() and hasContentDescription(text(R.string.simulation_pause))).performSemanticsAction(SemanticsActions.OnClick)
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.autoAdvance = true
-        compose.onNode(hasClickAction() and hasText(text(R.string.simulation_play))).assertExists()
+        compose.onNode(hasClickAction() and hasContentDescription(text(R.string.simulation_play))).assertExists()
         assertNotEquals(before, scrubLabel())
 
         // 뒤로: 결과 → 후보(정렬·필터·선택 유지) → 입력(출발·도착 유지)
         back()
         waitForText(text(R.string.result_legs))
-        compose.onNodeWithText(text(R.string.simulation_play)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(text(R.string.simulation_play)).assertDoesNotExist()
         back()
         waitForText("30분")
         assertSort(R.string.candidates_sort_walk)
@@ -210,6 +215,31 @@ class SunSeatFlowTest {
         compose.onNodeWithText(ORIGIN).assertExists()
         compose.onNodeWithText(DESTINATION).assertExists()
         compose.onNodeWithText(text(R.string.candidates_view_seat)).assertDoesNotExist()
+    }
+
+    /** #226: 결과의 햇빛 따라가기 진입 행을 실제 터치로 누르면 햇빛 따라가기로 가고, 뒤로 오면 진입 행이 그대로 있다. */
+    @Test fun resultSimulationEntryRowTouchOpensSimulationAndBackReturns() {
+        launch()
+        enterTrip()
+        waitForText("30분")
+        compose.onNode(hasClickAction() and hasText("30분")).tap()
+        clickText(text(R.string.candidates_view_seat))
+        waitForText(text(R.string.result_legs))
+        val entry = compose.onNodeWithTag("result_simulation_entry")
+        entry.performScrollTo()
+        compose.mainClock.autoAdvance = false
+        entry.performTouchInput { click() }
+        compose.waitUntil(10_000) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.onAllNodesWithContentDescription(text(R.string.simulation_pause)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(hasClickAction() and hasContentDescription(text(R.string.simulation_pause))).performSemanticsAction(SemanticsActions.OnClick)
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithTag("result_simulation_entry").assertDoesNotExist()
+        back()
+        waitForText(text(R.string.result_legs))
+        compose.onNodeWithTag("result_simulation_entry").assertExists()
     }
 
     @Test fun repeatedSelectedCardAlwaysPreviewsUntilExplicitSeatAction() {

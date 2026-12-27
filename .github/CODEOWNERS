@@ -1,5 +1,6 @@
 # 저장소 동작과 보안에 영향을 주는 파일의 소유자
 /.github/          @zzunsik
+/.claude/          @zzunsik
 /AGENTS.md         @zzunsik
 /SECURITY.md       @zzunsik
 /gradle/           @zzunsik
