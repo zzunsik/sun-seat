@@ -219,7 +219,7 @@
 
 6. 릴리스 워크플로가 자동으로 돈다(Actions > Release).
    - `verify`(읽기 권한): 태그 형식, 커밋이 `main`에 있는지, 빌드 파일 버전이 태그와 같은지(`scripts/release-gate.sh tag`), 태그 커밋의 `ci-passed`가 성공했는지(최대 40분 기다림), `main`의 최근 `Deploy API gateway` 실행이 성공했고 이 커밋과 같은 게이트웨이 코드를 배포했는지(최대 20분 기다림, 게이트웨이를 바꾸지 않은 릴리스는 앞 배포로 바로 통과)
-   - `build`(읽기 권한, 환경 `release`): 서명한 `assembleRelease`, APK 확인(버전·매니페스트·권한 허용 목록, REST 키 경로, 게이트웨이 주소·네이티브 키가 비지 않았는지), `apksigner verify`와 서명 인증서 SHA-256 지문, `sun-seat-vX.Y.Z.apk`의 SHA-256
+   - `build`(읽기 권한, 환경 `release`): 의존성 미리 받기(시크릿 없이, 아래 "변경 불가 릴리스와 실패했을 때"), 서명한 `assembleRelease`, APK 확인(버전·매니페스트·권한 허용 목록, REST 키 경로, 게이트웨이 주소·네이티브 키가 비지 않았는지), `apksigner verify`와 서명 인증서 SHA-256 지문, `sun-seat-vX.Y.Z.apk`의 SHA-256
    - `attest`(`id-token`·`attestations` 쓰기): APK 다이제스트에 빌드 출처 증명(`actions/attest-build-provenance`)
    - `publish`(`contents: write`): `gh release create --generate-notes`로 공개한다. 첨부는 `sun-seat-vX.Y.Z.apk`와 `.sha256`. 노트 앞에 모은 변경 내용(`changelog.d/releases/X.Y.Z.md`, 있을 때)과 설치 안내·APK 다이제스트·인증서 지문·확인 명령을 붙이고, 뒤에 앞 릴리스 이후 PR을 `.github/release.yml`의 라벨 묶음(버그 수정, 기능·화면, 빌드·설정, 의존성, 기타)으로 붙인다.
    - `cleanup`(`actions: write`): build → publish 전달용 APK 아티팩트를 지운다.
@@ -248,6 +248,11 @@
 - 공개 전에 실패하면(verify·build·attest) 로그의 `::error::` 안내대로 원인을 고친다.
   - CI·게이트웨이 배포가 늦었거나 다시 돌려 성공시켰으면 Actions에서 이 실행을 "Re-run all jobs"로 다시 돌린다. 전달용 아티팩트는 실행 끝에 지워지므로 "Re-run failed jobs"는 쓰지 않는다.
   - 코드나 버전을 고쳐야 하면 태그를 옮길 수 없으므로 고친 뒤 다음 끝번호로 릴리스한다. 실패한 태그는 Release 없이 남는다.
+  - 의존성을 받지 못해 실패하면(카카오 저장소 연결 시간 초과 등, #309) 이미 자동으로 다시 시도한 뒤다. 태그는 그대로 두고 시간을 둔 뒤 "Re-run all jobs"로 다시 돌린다.
+    - 릴리스 빌드는 다른 실행의 캐시가 섞이지 않게 Gradle 캐시를 꺼서 의존성을 매번 새로 받는다. 그래서 `build` job이 키스토어를 풀기 전에 `scripts/release-deps.sh`로 서명 없는 `assembleRelease`를 한 번 돌려 미리 받고, 서명 빌드는 같은 job의 `GRADLE_USER_HOME`에서 읽는다. 미리 받기가 작업 폴더에 만든 산출물은 지우고 빌드 캐시도 꺼서 앱 코드는 서명 빌드가 다시 컴파일한다. `GRADLE_USER_HOME`에는 받은 파일과 함께 Gradle이 외부 의존성을 변환한 결과(AAR 풀기 등)가 남아 서명 빌드가 쓸 수 있다. 같은 job·같은 커밋에서 만든 것이라 다른 실행의 캐시는 아니다.
+    - 네트워크 실패만 30·60·120·240초 간격으로 다시 시도한다(최대 5번, 전체 25분). 컴파일 오류나 없는 의존성처럼 네트워크로 분류하지 못한 실패는 바로 끝난다. 그때는 로그를 먼저 보고, 일시적인 연결 문제면 "Re-run all jobs"로 다시 돌린다. 이 단계에는 서명·키 시크릿을 넘기지 않는다.
+    - Gradle의 연결 제한 시간·재시도 설정을 늘리는 방법은 쓰지 않았다. 재시도 간격이 짧아 몇 분 이어지는 장애를 넘기지 못하고, 서명 값을 넘긴 빌드 안에서 기다리게 된다.
+    - 재시도 판단을 바꾸면 자체 테스트 `scripts/release-deps-test.sh`(가짜 명령, 네트워크 없음)도 고친다. CI가 매번 돌린다.
 - 공개 단계에서 실패해 초안(draft) 릴리스가 남았으면 그 초안을 지우고 다시 돌린다.
 - `main`의 최근 `Deploy API gateway` 실행이 실패해 있으면(잘못 고른 수동 실행 포함) 게이트웨이를 바꾸지 않은 릴리스도 verify에서 멈춘다. 운영 게이트웨이 상태를 알 수 없기 때문이다. `main`에서 production 배포를 다시 성공시킨 뒤 릴리스 실행을 다시 돌린다.
 
