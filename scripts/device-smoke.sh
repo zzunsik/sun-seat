@@ -12,7 +12,7 @@
 #   --no-capture      실패한 흐름의 화면 캡처를 남기지 않는다
 # 환경 변수: ADB(adb 경로), ANDROID_SERIAL, SMOKE_LOCK_DIR, SMOKE_OUT, SMOKE_FORCE_3D=1(에뮬레이터에서도 흐름 6·7 실행)
 #
-# 종료 코드: 0 모든 흐름 통과(건너뜀 포함), 1 실패한 흐름 있음, 2 사용법 오류, 3 기기를 쓸 수 없음(잠금 사용 중·연결 없음·잠금 화면·설치 실패·앱 버전 다름), 4 입력하려는데 다른 앱이 앞에 있어 멈춤(공용 기기)
+# 종료 코드: 0 모든 흐름 통과(건너뜀 포함), 1 실패한 흐름 있음, 2 사용법 오류, 3 기기를 쓸 수 없음(잠금 사용 중·연결 없음·잠금 화면·설치 실패·앱 버전 다름), 4 입력하려는데 다른 앱이 앞에 있거나 앞 앱을 확인하지 못해 멈춤(공용 기기)
 #
 # 기기에 하는 일: 앱 강제 종료·실행, 탭·끌기·뒤로 가기, 글자 크기(font_scale)·회전(accelerometer_rotation, user_rotation)
 # 임시 변경. 바꾼 설정은 끝날 때(실패·중단 포함) 원래 값으로 되돌린다. adb connect/disconnect/kill-server는 쓰지 않는다.
@@ -77,11 +77,23 @@ if [ -z "$serial" ]; then
 fi
 printf '%s\n' "$devices" | grep -qxF "$serial" || { echo "연결된 기기 목록에 지정한 기기가 없다(adb devices 확인)" >&2; exit 3; }
 a() { "$ADB" -s "$serial" "$@"; }
-# 공용 기기: 입력(누름·끌기·글자·키)을 보내기 전마다 앞에 있는 앱이 이 앱인지 본다. 다른 앱이 앞에 있으면 입력 없이 멈춘다(종료 코드 4).
-app_front() { "$ADB" -s "$serial" shell dumpsys activity activities 2>/dev/null | grep 'topResumedActivity' | grep -q "$PKG/"; }
-front_or_exit() {
-  app_front && return 0
-  printf '다른 앱이 앞에 있어 입력을 보내지 않고 멈춘다(%s)\n' "$*" >&2
+# 공용 기기: 입력(누름·끌기·글자·키)을 보내기 전마다 앞에 있는 앱이 이 앱인지 본다. 다른 앱이 앞에 있거나 앞 앱을 읽지 못하면 입력 없이 멈춘다(종료 코드 4).
+front_state() { # 이 앱이 앞이면 0, 다른 앱이 앞이면 1, 세 번 조회해도 앞 앱을 읽지 못하면 2. 조회가 비었을 때만 1초 뒤 다시 조회한다(#305 #313)
+  local look line
+  for look in 1 2 3; do
+    [ $look = 1 ] || sleep 1
+    line=$(sh_ dumpsys activity activities 2>/dev/null | grep 'topResumedActivity.*/')
+    case "$line" in *"$PKG/"*) return 0 ;; ?*) return 1 ;; esac
+  done
+  return 2
+}
+front_or_exit() { # 이 앱이 앞에 있다고 읽었을 때만 돌아온다
+  front_state
+  case $? in
+    0) return 0 ;;
+    1) printf '다른 앱이 앞에 있어 입력을 보내지 않고 멈춘다(%s)\n' "$*" >&2 ;;
+    *) printf '앞 앱을 확인하지 못해 입력을 보내지 않고 멈춘다(3번 조회해도 읽지 못함, %s)\n' "$*" >&2 ;;
+  esac
   exit 4
 }
 sh_() {
@@ -271,15 +283,6 @@ lt() { [ "$1" -le "$2" ] && echo 0 || echo 1; }   # a ≤ b
 # #305: 앞 앱 조회가 비면 다시 조회하고, 끝내 읽지 못하면 앱이 앞에 없었다고 하지 않고 확인하지 못했다고 남긴다.
 # 새 버전 알림(update_notice, #219)은 대화상자가 아니라 입력 화면 안의 한 줄이라 가리지 않는다. 처음 본 한 번만 적고 그대로 둔다.
 notice_logged=0
-front_state() { # 이 앱이 앞이면 0, 다른 앱이 앞이면 1, 세 번 조회해도 앞 앱을 읽지 못하면 2. 입력을 보내기 전 확인(front_or_exit)에는 쓰지 않는다
-  local look line
-  for look in 1 2 3; do
-    [ $look = 1 ] || sleep 1
-    line=$(sh_ dumpsys activity activities 2>/dev/null | grep 'topResumedActivity.*/')
-    case "$line" in *"$PKG/"*) return 0 ;; ?*) return 1 ;; esac
-  done
-  return 2
-}
 start_dialog() { # 지금 화면(screen.tsv)을 본다. 대화상자를 닫았거나 없으면 0, 닫지 못했으면 1
   if [ "$notice_logged" = 0 ] && has_id update_notice; then
     log "   새 버전 알림(update_notice)이 입력 화면에 떠 있다. 대화상자가 아니라 그대로 둔다"; notice_logged=1
@@ -580,8 +583,10 @@ if want 8; then
   set_setting font_scale "$orig_font"; set_setting user_rotation 0
   if launch && pick_place 도착 "$DEST_QUERY" "$DEST_PICK" && wait_id journey_header 10; then
     dump; before=$(field_value 도착)
-    b=$(awk -F'\t' '$2 == "도착" { print $4, $5, $6, $7; exit }' "$out/screen.tsv"); tap "$b"
-    if wait_text '^지도에서 선택$' 8; then
+    b=$(awk -F'\t' '$2 == "도착" { print $4, $5, $6, $7; exit }' "$out/screen.tsv")
+    # #313: 칸이 없으면 빈 좌표를 tap에 넘기지 않는다(set -u로 스크립트가 끝난다).
+    if [ -z "$b" ]; then failed_checks=("도착지를 고른 뒤 입력 화면에서 '도착' 칸을 찾지 못했다")
+    elif tap "$b"; wait_text '^지도에서 선택$' 8; then
       tap "$(by_text '^지도에서 선택$')"
       if wait_text '^도착지로 선택$' 15; then
         check 0 "지도 선택 화면이 열렸다"

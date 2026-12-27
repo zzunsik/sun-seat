@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/device-smoke.sh 자체 테스트(#225). 기기 없이 가짜 adb로 인자 해석, 흐름 시작 전 단계(설치·버전 확인), 준비 단계의 누름·검색어 입력(#251 #266), 앱을 열 때 뜨는 대화상자(#300), 실패했을 때 남는 줄(#302), 기기에서 읽은 값이 비었을 때(#305), 흐름 3의 지도 발자국 비교(#304)를 본다.
+# scripts/device-smoke.sh 자체 테스트(#225). 기기 없이 가짜 adb로 인자 해석, 흐름 시작 전 단계(설치·버전 확인), 준비 단계의 누름·검색어 입력(#251 #266), 앱을 열 때 뜨는 대화상자(#300), 실패했을 때 남는 줄(#302), 기기에서 읽은 값이 비었을 때(#305 #313), 흐름 3의 지도 발자국 비교(#304)를 본다.
 # 그 밖의 흐름 통과 판정은 실기기·에뮬레이터에서만 확인한다(docs/device-smoke.md).
 # 사용법: bash scripts/device-smoke-test.sh
 set -uo pipefail
@@ -22,6 +22,7 @@ trap 'rm -rf "$work"' EXIT
 # FAKE_EXIT_ON_BACK=1이면 대화상자가 받은 KEYCODE_BACK에도 앱이 종료되어 홈 화면이 앞에 온다(#302).
 # 앞 앱 조회(#305): FAKE_FRONT_EMPTY=<n>이면 처음 n번의 조회가 빈 값이고, FAKE_FRONT_OTHER=1이면 그 뒤 조회에 다른 앱이 나온다.
 # 시작 대화상자를 주는 실행에서는 첫 KEYCODE_BACK 뒤의 조회부터 센다.
+# FAKE_NO_DEST_AFTER_PICK=1이면 강남역(540 1550)을 고른 뒤의 화면 덤프에서 "도착" 글자 노드 줄을 뺀다(#313).
 # 시트와 지도 카메라 로그(#304): 화면 덤프의 __HANDLE__은 손잡이 상자로 바뀌고, 누른 채 움직이면(motionevent) 손잡이가 그 높이를 따라간다.
 # FAKE_CAMERA(파일)를 주면 logcat이 그 줄들을 준다. 줄 앞의 숫자는 몇 번째 logcat 조회부터 보이는지, up은 손을 뗀(motionevent UP) 뒤부터 보인다는 뜻이다.
 cat > "$work/adb" <<'EOF'
@@ -53,7 +54,7 @@ case "$*" in
     fi
     if [ -f "$FAKE_FIELD.left" ]; then echo "  topResumedActivity=ActivityRecord{2 u0 com.android.launcher3/.Launcher t2}"
     else echo "  topResumedActivity=ActivityRecord{1 u0 com.sunseat.app/.MainActivity t1}"; fi ;;
-  "shell input tap "*) : > "$FAKE_FIELD" ;;
+  "shell input tap "*) : > "$FAKE_FIELD"; [ "$*" = "shell input tap 540 1550" ] && : > "$FAKE_FIELD.picked" ;;
   "shell input motionevent "*) echo "$6" > "$FAKE_FIELD.sheet"; [ "$4" = UP ] && : > "$FAKE_FIELD.up" ;;
   "logcat "*SunSeatMapCamera*)
     [ -n "${FAKE_CAMERA:-}" ] || exit 0
@@ -91,6 +92,7 @@ case "$*" in
     field=$(cat "$FAKE_FIELD"); sheet=$(cat "$FAKE_FIELD.sheet" 2>/dev/null || echo 1240)
     if [ "${FAKE_RESULTS_NEED_FULL:-0}" = 1 ] && [ "$field" != "Seoul Station" ] && [ "$field" != "Gangnam Station" ]; then
       grep -v data-result "$FAKE_SCREEN"
+    elif [ "${FAKE_NO_DEST_AFTER_PICK:-0}" = 1 ] && [ -f "$FAKE_FIELD.picked" ]; then grep -v 'text="도착"' "$FAKE_SCREEN"
     else cat "$FAKE_SCREEN"; fi | sed "s/__TYPED__/$field/; s/__HANDLE__/[0,$((sheet - 40))][1080,$((sheet + 40))]/" ;;
 esac
 exit 0
@@ -105,7 +107,7 @@ run() {
   local envs=()
   while [ $# -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done
   shift
-  : > "$work/adb.log"; : > "$work/field"; rm -f "$work/field.cut" "$work/field.dumps" "$work/field.closed" "$work/field.back" "$work/field.left" "$work/field.front" "$work/field.sheet" "$work/field.up" "$work/field.logcat"
+  : > "$work/adb.log"; : > "$work/field"; rm -f "$work/field.cut" "$work/field.dumps" "$work/field.closed" "$work/field.back" "$work/field.left" "$work/field.front" "$work/field.sheet" "$work/field.up" "$work/field.logcat" "$work/field.picked"
   env ADB="$work/adb" FAKE_LOG="$work/adb.log" FAKE_FIELD="$work/field" ANDROID_SERIAL= SMOKE_LOCK_DIR= SMOKE_OUT= ${envs[@]+"${envs[@]}"} \
     bash "$script" -o "$work/out" "$@" >"$work/stdout" 2>"$work/stderr"
   local got=$?
@@ -230,11 +232,27 @@ if ! grep -qF "앱이 앞에 없었다" "$work/stdout"; then echo "ok   앞 앱 
 else echo "FAIL 앞 앱 조회가 끝까지 빈다: 읽지 못했는데 앱이 앞에 없었다고 적었다"; fails=$((fails + 1)); fi
 reread_case "닫힌 뒤 다른 앱이 앞에 있다" 1 0 "앱이 앞에 없었다" FAKE_FRONT_OTHER=1
 reread_case "닫힌 뒤 앞 앱 조회가 한 번 비고 다음에 다른 앱이 나온다" 1 0 "앱이 앞에 없었다" FAKE_FRONT_EMPTY=1 FAKE_FRONT_OTHER=1
-# 입력을 보내기 전 확인은 다시 조회하지 않는다. 다른 앱이 앞에 있거나 앞 앱을 읽지 못하면 누르지 않고 종료 코드 4로 멈춘다.
+# 입력을 보내기 전 확인(#305 #313): 다른 앱이 앞에 있으면 바로, 앞 앱 조회가 비면 세 번까지 다시 조회한 뒤 누르지 않고 종료 코드 4로 멈춘다.
+# 읽지 못한 것을 다른 앱이 앞에 있다고 적지 않는다. 이 앱이 앞에 있다고 읽은 때만 누른다.
+front_asked() { # 설명 기대-조회-수
+  local got; got=$(grep -c 'dumpsys activity activities$' "$work/adb.log")
+  if [ "$got" = "$2" ]; then echo "ok   $1"; else echo "FAIL $1: 앞 앱 조회 ${got}번(기대 $2)"; fails=$((fails + 1)); fi
+}
 run "다른 앱이 앞에 있으면 입력 전에 멈춘다" 4 "다른 앱이 앞에 있어 입력을 보내지 않고 멈춘다" PATH="$work/fast:$PATH" FAKE_SCREEN="$work/screen.xml" FAKE_FRONT_OTHER=1 -- --flows 1
 never_sent "다른 앱이 앞에 있으면 누르지 않는다" "input tap"
-run "입력 전 앞 앱 조회가 한 번이라도 비면 멈춘다" 4 "입력을 보내지 않고 멈춘다" PATH="$work/fast:$PATH" FAKE_SCREEN="$work/screen.xml" FAKE_FRONT_EMPTY=1 -- --flows 1
-never_sent "입력 전 앞 앱 조회가 비면 누르지 않는다" "input tap"
+front_asked "다른 앱이 앞에 있으면 다시 조회하지 않고 바로 멈춘다" 1
+run "입력 전 앞 앱 조회가 끝까지 비면 확인하지 못했다고 적고 멈춘다" 4 "앞 앱을 확인하지 못해 입력을 보내지 않고 멈춘다" PATH="$work/fast:$PATH" FAKE_SCREEN="$work/screen.xml" FAKE_FRONT_EMPTY=99 -- --flows 1
+never_sent "입력 전 앞 앱 조회가 끝까지 비면 누르지 않는다" "input tap"
+front_asked "입력 전 앞 앱 조회는 세 번까지 한다" 3
+if ! grep -qF "다른 앱이 앞에 있어" "$work/stderr"; then echo "ok   입력 전 앞 앱을 읽지 못하면 다른 앱이 앞에 있다고 적지 않는다"
+else echo "FAIL 입력 전 앞 앱 조회가 끝까지 빈다: 읽지 못했는데 다른 앱이 앞에 있다고 적었다"; fails=$((fails + 1)); fi
+run "입력 전 앞 앱 조회가 한 번 비고 다음에 다른 앱이 나오면 멈춘다" 4 "다른 앱이 앞에 있어 입력을 보내지 않고 멈춘다" PATH="$work/fast:$PATH" FAKE_SCREEN="$work/screen.xml" FAKE_FRONT_EMPTY=1 FAKE_FRONT_OTHER=1 -- --flows 1
+never_sent "입력 전 앞 앱 조회가 한 번 비고 다음에 다른 앱이 나오면 누르지 않는다" "input tap"
+front_asked "입력 전 앞 앱 조회가 한 번 비면 다시 조회해 다른 앱을 읽는다" 2
+run "입력 전 앞 앱 조회가 한 번 비고 다음에 이 앱이 나오면 이어 간다" 1 "" PATH="$work/fast:$PATH" FAKE_SCREEN="$work/screen.xml" FAKE_FRONT_EMPTY=1 -- --flows 1
+taps=$(grep -o 'input tap [0-9]* [0-9]*' "$work/adb.log" | cut -d' ' -f3,4 | paste -sd, -)
+if [ "$taps" = "$want_taps" ]; then echo "ok   입력 전 앞 앱 조회가 한 번 비어도 다시 조회해 서울역 → 강남역을 넣는다"
+else echo "FAIL 입력 전 앞 앱 조회가 한 번 빈다: 누른 좌표 [$taps] (기대 [$want_taps])"; fails=$((fails + 1)); fi
 # 위 검사가 기대는 가짜 앱 확인: 옛 덤프가 끝없이 나와 닫힌 뒤에 다시 보낸 뒤로 가기는 입력 화면이 받는다. 앱이 물러나 준비가 실패해야 한다.
 run "입력 화면이 뒤로 가기를 받는다" 1 "" PATH="$work/fast:$PATH" FAKE_SCREEN="$work/screen.xml" FAKE_DIALOG_SCREEN="$work/whats-new.xml" FAKE_DIALOG_STALE=99 -- --flows 1
 if [ "$(backs)" = 2 ] && [ -f "$work/field.left" ] && grep -qF "[FAIL] 준비" "$work/stdout" && ! grep -q 'input tap' "$work/adb.log"; then echo "ok   입력 화면이 뒤로 가기를 받으면 앱이 물러나 준비가 실패한다"
@@ -354,6 +372,17 @@ if grep -F '[FAIL] 흐름 8' "$work/stdout" | grep -qF "넣으려던 글자 'Gan
 else echo "FAIL 흐름 8 실패 줄: 넣으려던·들어간 글자 없음"; grep -F '[FAIL]' "$work/stdout" | sed 's/^/    /'; fails=$((fails + 1)); fi
 if [ "$(inputs)" = 3 ]; then echo "ok   흐름 8: 다시 넣기는 세 번까지"
 else echo "FAIL 흐름 8 다시 넣기 횟수: $(inputs)번(기대 3)"; fails=$((fails + 1)); fi
+
+# #313: 도착지를 고른 뒤의 입력 화면에 "도착" 칸이 없으면 빈 좌표를 누르다 끝나지 않고, 그 이유로 흐름 8을 실패로 적고 요약까지 간다.
+run "흐름 8: 도착지를 고른 뒤 '도착' 칸이 없다" 1 "" PATH="$work/fast:$PATH" FAKE_SCREEN="$work/search.xml" FAKE_NO_DEST_AFTER_PICK=1 -- --flows 8
+if [ -f "$work/field.picked" ] && grep -F '[FAIL] 흐름 8' "$work/stdout" | grep -qF "'도착' 칸을 찾지 못했다" && grep -qxF "흐름 8: FAIL" "$work/stdout" &&
+  ! grep -qF "unbound variable" "$work/stderr"; then echo "ok   흐름 8: '도착' 칸이 없으면 이유를 적고 요약까지 간다"
+else
+  echo "FAIL 흐름 8 '도착' 칸 없음: 이유나 요약이 빠졌거나 스크립트가 중간에 끝났다"
+  grep -E '^(\[FAIL\]|흐름 )' "$work/stdout" | sed 's/^/    /'; sed 's/^/    stderr: /' "$work/stderr"; fails=$((fails + 1))
+fi
+if [ "$(grep 'input tap' "$work/adb.log" | tail -1)" = "-s FAKE01 shell input tap 540 1550" ]; then echo "ok   흐름 8: '도착' 칸이 없으면 강남역을 고른 뒤 아무 곳도 누르지 않는다"
+else echo "FAIL 흐름 8 '도착' 칸 없음: 마지막 누름이 강남역(540 1550)이 아니다"; fails=$((fails + 1)); fi
 
 # 검색 칸에 포커스가 가지 않으면 칸을 한 번 누른 뒤 넣고, 포커스 없이 넣었다고 적는다.
 sed 's/focused="true"/focused="false"/' "$work/search.xml" > "$work/search-unfocused.xml"
