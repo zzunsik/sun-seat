@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# scripts/device-smoke.sh 자체 테스트(#225). 기기 없이 가짜 adb로 인자 해석, 흐름 시작 전 단계(설치·버전 확인), 준비 단계의 누름·검색어 입력(#251 #266), 앱을 열 때 뜨는 대화상자(#300), 실패했을 때 남는 줄(#302), 기기에서 읽은 값이 비었을 때(#305)를 본다.
-# 흐름의 통과 판정은 실기기·에뮬레이터에서만 확인한다(docs/device-smoke.md).
+# scripts/device-smoke.sh 자체 테스트(#225). 기기 없이 가짜 adb로 인자 해석, 흐름 시작 전 단계(설치·버전 확인), 준비 단계의 누름·검색어 입력(#251 #266), 앱을 열 때 뜨는 대화상자(#300), 실패했을 때 남는 줄(#302), 기기에서 읽은 값이 비었을 때(#305), 흐름 3의 지도 발자국 비교(#304)를 본다.
+# 그 밖의 흐름 통과 판정은 실기기·에뮬레이터에서만 확인한다(docs/device-smoke.md).
 # 사용법: bash scripts/device-smoke-test.sh
 set -uo pipefail
 
@@ -22,6 +22,8 @@ trap 'rm -rf "$work"' EXIT
 # FAKE_EXIT_ON_BACK=1이면 대화상자가 받은 KEYCODE_BACK에도 앱이 종료되어 홈 화면이 앞에 온다(#302).
 # 앞 앱 조회(#305): FAKE_FRONT_EMPTY=<n>이면 처음 n번의 조회가 빈 값이고, FAKE_FRONT_OTHER=1이면 그 뒤 조회에 다른 앱이 나온다.
 # 시작 대화상자를 주는 실행에서는 첫 KEYCODE_BACK 뒤의 조회부터 센다.
+# 시트와 지도 카메라 로그(#304): 화면 덤프의 __HANDLE__은 손잡이 상자로 바뀌고, 누른 채 움직이면(motionevent) 손잡이가 그 높이를 따라간다.
+# FAKE_CAMERA(파일)를 주면 logcat이 그 줄들을 준다. 줄 앞의 숫자는 몇 번째 logcat 조회부터 보이는지, up은 손을 뗀(motionevent UP) 뒤부터 보인다는 뜻이다.
 cat > "$work/adb" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$FAKE_LOG"
@@ -52,6 +54,14 @@ case "$*" in
     if [ -f "$FAKE_FIELD.left" ]; then echo "  topResumedActivity=ActivityRecord{2 u0 com.android.launcher3/.Launcher t2}"
     else echo "  topResumedActivity=ActivityRecord{1 u0 com.sunseat.app/.MainActivity t1}"; fi ;;
   "shell input tap "*) : > "$FAKE_FIELD" ;;
+  "shell input motionevent "*) echo "$6" > "$FAKE_FIELD.sheet"; [ "$4" = UP ] && : > "$FAKE_FIELD.up" ;;
+  "logcat "*SunSeatMapCamera*)
+    [ -n "${FAKE_CAMERA:-}" ] || exit 0
+    asked=$(( $(cat "$FAKE_FIELD.logcat" 2>/dev/null || echo 0) + 1 )); echo "$asked" > "$FAKE_FIELD.logcat"
+    while read -r from line; do
+      if [ "$from" = up ]; then [ -f "$FAKE_FIELD.up" ] || continue; elif [ "$asked" -lt "$from" ]; then continue; fi
+      echo "12-27 10:00:00.000  4321  4321 D SunSeatMapCamera: $line"
+    done < "$FAKE_CAMERA" ;;
   "shell input text "*)
     typed="$*"; typed=${typed#shell input text }; typed=${typed//%s/ }
     used=$(cat "$FAKE_FIELD.cut" 2>/dev/null || echo 0)
@@ -78,10 +88,10 @@ case "$*" in
       cat "$FAKE_DIALOG_SCREEN"; exit 0
     fi
     [ -n "${FAKE_SCREEN:-}" ] || exit 0
-    field=$(cat "$FAKE_FIELD")
+    field=$(cat "$FAKE_FIELD"); sheet=$(cat "$FAKE_FIELD.sheet" 2>/dev/null || echo 1240)
     if [ "${FAKE_RESULTS_NEED_FULL:-0}" = 1 ] && [ "$field" != "Seoul Station" ] && [ "$field" != "Gangnam Station" ]; then
       grep -v data-result "$FAKE_SCREEN"
-    else cat "$FAKE_SCREEN"; fi | sed "s/__TYPED__/$field/" ;;
+    else cat "$FAKE_SCREEN"; fi | sed "s/__TYPED__/$field/; s/__HANDLE__/[0,$((sheet - 40))][1080,$((sheet + 40))]/" ;;
 esac
 exit 0
 EOF
@@ -95,7 +105,7 @@ run() {
   local envs=()
   while [ $# -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done
   shift
-  : > "$work/adb.log"; : > "$work/field"; rm -f "$work/field.cut" "$work/field.dumps" "$work/field.closed" "$work/field.back" "$work/field.left" "$work/field.front"
+  : > "$work/adb.log"; : > "$work/field"; rm -f "$work/field.cut" "$work/field.dumps" "$work/field.closed" "$work/field.back" "$work/field.left" "$work/field.front" "$work/field.sheet" "$work/field.up" "$work/field.logcat"
   env ADB="$work/adb" FAKE_LOG="$work/adb.log" FAKE_FIELD="$work/field" ANDROID_SERIAL= SMOKE_LOCK_DIR= SMOKE_OUT= ${envs[@]+"${envs[@]}"} \
     bash "$script" -o "$work/out" "$@" >"$work/stdout" 2>"$work/stderr"
   local got=$?
@@ -265,6 +275,45 @@ sed 's#</hierarchy>#<node index="8" text="35분" resource-id="candidate_time_0" 
 run "카드 시각 노드가 있는 화면(--flows 6)" 1 "" PATH="$work/fast:$PATH" FAKE_SCREEN="$work/card-time.xml" -- --flows 6
 if grep -q 'input tap 100 1750$' "$work/adb.log" && ! grep -qF "누를 카드" "$work/stdout"; then echo "ok   카드 시각 노드가 있으면 그 노드를 누른다"
 else echo "FAIL 카드 시각 노드가 있는 화면: 시각 노드(100 1750)를 누르지 않았거나 누를 카드가 없다고 적었다"; fails=$((fails + 1)); fi
+
+# #304: 흐름 3은 후보 목록 지도의 맞춤(ALL_ROUTES, 카드를 골랐으면 SELECTED_ROUTE)이 끝난 뒤의 발자국을 처음 값으로 쓴다.
+# 입력 화면에서 남은 맞춤(ENDPOINTS)을 처음 값으로 쓰면 앱이 정상이어도 실패한다. 줄 형식은 앱(NativeMap.logFootprints)과 같다.
+sed 's#</hierarchy>#<node index="8" text="" resource-id="candidates_header" content-desc="" enabled="true" bounds="[0,0][1080,400]" /><node index="9" text="" resource-id="candidates_sheet_handle" content-desc="" enabled="true" bounds="__HANDLE__" /></hierarchy>#' "$work/screen.xml" > "$work/sheet.xml"
+camera() { # 보이는 때 모드 발자국
+  echo "$1 mode=$2 zoom=12 minZoom=6/6 view=1080x2000 visible=0,0,1080,800 $3"
+}
+box_input="route=- marks=100,100,160,180;800,600,860,680"
+box_list="route=200,150,880,650 marks=170,90,230,150;850,590,910,650"
+box_moved="route=200,310,880,810 marks=170,250,230,310;850,750,910,810"
+# 맞춤을 기다리는 20초 안에 로그를 몇 번 읽는지가 PC 속도에 달리지 않게, 스크립트의 시계(SECONDS)를 sleep이 준 초만큼만 가게 한다.
+printf 'unset SECONDS; SECONDS=0\nsleep() { SECONDS=$((SECONDS + ${1%%%%.*})); }\n' > "$work/clock.sh"
+map_case() { # 설명 PASS|FAIL 있어야-할-글자 없어야-할-글자(없으면 빈 값). 카메라 로그는 표준 입력으로 받는다(비면 로그 없음). 파이프로 주면 fails가 서브셸에서만 늘어난다
+  local name=$1 want=$2 has=$3 hasnt=$4 good=1
+  cat > "$work/camera"
+  run "$name" "$([ "$want" = PASS ] && echo 0 || echo 1)" "" BASH_ENV="$work/clock.sh" FAKE_PID=4321 FAKE_SCREEN="$work/sheet.xml" FAKE_CAMERA="$work/camera" -- --flows 3
+  grep -qxF "흐름 3: $want" "$work/stdout" && grep -qF -- "$has" "$work/stdout" || good=0
+  [ -n "$hasnt" ] && grep -qF -- "$hasnt" "$work/stdout" && good=0
+  if [ $good = 1 ]; then echo "ok   $name: 흐름 3 ${want}, 근거 줄이 맞다"
+  else
+    echo "FAIL $name: 기대 ${want}, 있어야 할 글자 [$has], 없어야 할 글자 [${hasnt}]"
+    grep -E '지도 발자국|카메라 로그|^\[|^흐름 ' "$work/stdout" | sed 's/^/    /'; fails=$((fails + 1))
+  fi
+}
+same="지도 발자국 처음 [$box_list] → 내린 뒤 [$box_list]"
+no_fit="목록의 지도 맞춤이 20초 안에 끝나지 않아"
+map_case "입력 화면의 맞춤 뒤에 목록의 맞춤이 늦게 나온다" PASS "$same" "" \
+  < <(camera 1 "Fitted(ENDPOINTS)" "$box_input"; camera 5 "Fitted(ALL_ROUTES)" "$box_list")
+map_case "입력 화면의 맞춤 뒤에 고른 경로의 맞춤이 늦게 나온다" PASS "$same" "" \
+  < <(camera 1 "Fitted(ENDPOINTS)" "$box_input"; camera 5 "Fitted(SELECTED_ROUTE)" "$box_list")
+map_case "목록의 맞춤이 시간 안에 나오지 않는다" FAIL "$no_fit" "지도 발자국 처음" \
+  < <(camera 1 "Fitted(ENDPOINTS)" "$box_input")
+map_case "시트를 내린 뒤 목록 지도가 다시 맞춰졌다(#148)" FAIL "지도 발자국 처음 [$box_list] → 내린 뒤 [$box_moved]" "$no_fit" \
+  < <(camera 1 "Fitted(ALL_ROUTES)" "$box_list"; camera up "Fitted(ALL_ROUTES)" "$box_moved")
+map_case "시트를 끌 때 목록 지도가 함께 움직였다(#148)" FAIL "지도 발자국 처음 [$box_list] → 내린 뒤 [$box_moved]" "$no_fit" \
+  < <(camera 1 "Fitted(ALL_ROUTES)" "$box_list"; camera up UserMoved "$box_moved")
+map_case "내린 뒤 마지막 줄이 목록 지도의 맞춤이 아니다" FAIL "내린 뒤 마지막 카메라 로그가 목록 지도의 것이 아니어서" "지도 발자국 처음" \
+  < <(camera 1 "Fitted(ALL_ROUTES)" "$box_list"; camera up "Fitted(ENDPOINTS)" "$box_list")
+map_case "카메라 로그가 없다(release 빌드)" PASS "지도 발자국은 비교하지 않았다" "지도 발자국 처음" < /dev/null
 
 # 새 버전 알림(#219)은 입력 화면 안의 한 줄이라 가리지 않는다. 닫지 않고(뒤로 가기 없음) 떠 있었다고 한 번만 적는다.
 sed 's#</hierarchy>#<node index="9" text="새 버전 0.2.1이 나왔어요" resource-id="update_notice" content-desc="" enabled="true" bounds="[0,1200][1080,1260]" /></hierarchy>#' "$work/screen.xml" > "$work/notice.xml"
