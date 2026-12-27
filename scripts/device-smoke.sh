@@ -210,18 +210,22 @@ tap() { set -- $1; sh_ input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); }
 drag() { sh_ input touchscreen swipe "$1" "$2" "$3" "$4" "${5:-800}"; }   # 지도·시트는 600ms 이상 천천히 끈다
 motion() { [ "$1" = DOWN ] && front_or_exit "motionevent DOWN"; sh_ input motionevent "$@" 2>&1 | grep -qiE "error|unknown|usage" && return 1; return 0; }   # 누른 채 움직이기(Android 11+)
 alive() { sh_ pidof "$PKG" | grep -q .; }
-# 지도 카메라 debug 로그(#168)의 마지막 줄에서 경로 외곽 상자와 표식 상자(px)만 꺼낸다. 로그가 없으면 빈 문자열.
-# 지금 떠 있는 앱 프로세스의 로그만 본다. 앞 실행(다른 빌드 포함)의 줄이 버퍼에 남아 있어도 섞이지 않는다. 공용 기기라 버퍼를 지우지 않는다.
+# 지도 카메라 debug 로그(#168). 지금 떠 있는 앱 프로세스의 로그만 본다. 앞 실행(다른 빌드 포함)의 줄이 버퍼에 남아 있어도 섞이지 않는다. 공용 기기라 버퍼를 지우지 않는다.
 app_log() { local pid; pid=$(sh_ pidof "$PKG" | awk '{print $1}'); [ -n "$pid" ] || return 0; "$ADB" -s "$serial" logcat -d --pid="$pid" -s SunSeatMapCamera:D 2>/dev/null | tr -d '\r'; }
-footprints() { app_log | grep -o 'route=.*' | tail -1; }
 # 지도 카메라 debug 로그의 마지막 줄(모드부터). 로그가 없으면 빈 문자열.
 camera_line() { app_log | grep -o 'mode=.*' | tail -1; }
-# #181: 첫 지도 맞춤이 적용되고 카메라가 멈출 때까지 기다린다: 마지막 줄이 mode=Fitted(...)이고 2초 뒤에도 같다. 시간(초) 안에 안 되면 1.
+# 카메라 로그 한 줄에서 경로 외곽 상자와 표식 상자(px)만 꺼낸다.
+footprints() { grep -o 'route=.*' <<<"$1"; }
+# 후보 목록 지도의 맞춤인가(#304). 목록은 후보 전체(ALL_ROUTES)나 고른 경로(SELECTED_ROUTE)에 맞춘다. ENDPOINTS는 경로가 없을 때의 맞춤이다:
+# 입력 화면의 지도, 또는 후보를 아직 받지 못한 목록. 후보가 그려지면 다시 맞춰지므로 비교에 쓰지 않는다.
+list_fitted() { case "$1" in "mode=Fitted(ALL_ROUTES) "*|"mode=Fitted(SELECTED_ROUTE) "*) return 0 ;; esac; return 1; }
+# #181: 목록의 지도 맞춤이 적용되고 카메라가 멈출 때까지 기다린다: 마지막 줄이 목록의 맞춤이고 2초 뒤에도 같다. 그 줄을 fitted_line에 둔다. 시간(초) 안에 안 되면 1.
 wait_fitted() {
   local end=$(( SECONDS + ${1:-20} )) prev="" cur
+  fitted_line=""
   while [ $SECONDS -lt $end ]; do
     cur=$(camera_line)
-    case "$cur" in mode=Fitted*) [ "$cur" = "$prev" ] && return 0 ;; esac
+    list_fitted "$cur" && [ "$cur" = "$prev" ] && { fitted_line=$cur; return 0; }
     prev=$cur; sleep 2
   done
   return 1
@@ -264,8 +268,18 @@ lt() { [ "$1" -le "$2" ] && echo 0 || echo 1; }   # a ≤ b
 # input_problem에 남기고 실패한다. 닫힌 뒤의 덤프가 옛 화면일 수 있어, 뒤로 가기 한 번마다 화면을 세 번까지 읽고 그래도 남아 있을 때만
 # 다시 보낸다(최대 3번). 이미 닫혔는데 또 보내면 입력 화면이 받아 앱이 뒤로 물러난다. 화면을 읽지 못했을 때도 다시 보내지 않는다.
 # #302: 대화상자가 없는 화면이어도 앱이 앞에 없으면(종료되었거나 물러나 홈 화면을 읽음) 닫았다고 적지 않고 input_problem에 남긴다.
+# #305: 앞 앱 조회가 비면 다시 조회하고, 끝내 읽지 못하면 앱이 앞에 없었다고 하지 않고 확인하지 못했다고 남긴다.
 # 새 버전 알림(update_notice, #219)은 대화상자가 아니라 입력 화면 안의 한 줄이라 가리지 않는다. 처음 본 한 번만 적고 그대로 둔다.
 notice_logged=0
+front_state() { # 이 앱이 앞이면 0, 다른 앱이 앞이면 1, 세 번 조회해도 앞 앱을 읽지 못하면 2. 입력을 보내기 전 확인(front_or_exit)에는 쓰지 않는다
+  local look line
+  for look in 1 2 3; do
+    [ $look = 1 ] || sleep 1
+    line=$(sh_ dumpsys activity activities 2>/dev/null | grep 'topResumedActivity.*/')
+    case "$line" in *"$PKG/"*) return 0 ;; ?*) return 1 ;; esac
+  done
+  return 2
+}
 start_dialog() { # 지금 화면(screen.tsv)을 본다. 대화상자를 닫았거나 없으면 0, 닫지 못했으면 1
   if [ "$notice_logged" = 0 ] && has_id update_notice; then
     log "   새 버전 알림(update_notice)이 입력 화면에 떠 있다. 대화상자가 아니라 그대로 둔다"; notice_logged=1
@@ -277,7 +291,11 @@ start_dialog() { # 지금 화면(screen.tsv)을 본다. 대화상자를 닫았�
     for look in 1 2 3; do
       sleep 1; dump
       if screen_read && ! has_id whats_new_dialog; then
-        app_front || { input_problem="바뀐 점 대화상자(whats_new_dialog)를 닫으려고 뒤로 가기를 보낸 뒤 앱이 앞에 없었다(종료되었거나 뒤로 물러남)"; return 1; }
+        front_state
+        case $? in
+          1) input_problem="바뀐 점 대화상자(whats_new_dialog)를 닫으려고 뒤로 가기를 보낸 뒤 앱이 앞에 없었다(종료되었거나 뒤로 물러남)"; return 1 ;;
+          2) input_problem="바뀐 점 대화상자(whats_new_dialog)를 닫으려고 뒤로 가기를 보낸 뒤 앞 앱을 확인하지 못했다(3번 조회해도 읽지 못함)"; return 1 ;;
+        esac
         log "   바뀐 점 대화상자(${app_version:-?})를 닫았다(whats_new_dialog, 앱을 열 때)"; return 0
       fi
     done
@@ -397,9 +415,10 @@ fi
 if [ $list_ok = 1 ] && want 3; then
   begin 3 "시트를 약 60dp 올렸다 내림(#148)"
   # #181: 목록에 막 들어온 직후에는 첫 맞춤(후보 개요)이 아직 끝나지 않았을 수 있다. 맞춤이 적용되고 카메라가 멈춘 뒤에 처음 발자국을 잰다.
+  # #304: 그때까지 마지막 줄은 입력 화면의 맞춤일 수 있다. 기다려서 확인한 목록의 줄에서 잰다.
   f0=""; fit_timeout=0
   if [ -n "$(camera_line)" ]; then
-    if wait_fitted 20; then f0=$(footprints); else fit_timeout=1; fi
+    if wait_fitted 20; then f0=$(footprints "$fitted_line"); else fit_timeout=1; fi
   fi
   dump; s0=$(by_id candidates_sheet_handle); m0=$(map_band_px)
   if [ -n "$s0" ]; then
@@ -425,10 +444,16 @@ if [ $list_ok = 1 ] && want 3; then
     check "$([ "$m2" -gt 0 ] && echo 0 || echo 1)" "지도 띠가 다시 보인다"
     alive; check $? "앱이 살아 있다"
     # #168: 시트만 움직이면 카메라도 지도 내용도 그대로다. debug 로그(보이는 영역·발자국 상자 px)의 마지막 줄을 전후로 비교한다.
-    f2=$(footprints)
+    # 내린 뒤 값도 목록 지도의 줄이어야 한다(#304). 목록의 맞춤이 끝난 뒤라 목록 맞춤이 아닌 Fitted 줄이면 비교하지 않고 실패로 적는다.
+    # 지도가 끌린 줄(UserMoved)은 목록 지도에서 나온 것이므로 그대로 비교한다(#148).
+    c2=$(camera_line); f2=$(footprints "$c2"); c2_other=0
+    case "$c2" in "mode=Fitted("*) list_fitted "$c2" || c2_other=1 ;; esac
     if [ "$fit_timeout" = 1 ]; then
-      note "마지막 카메라 로그: [$(camera_line)]"
-      check 1 "첫 지도 맞춤이 20초 안에 끝나지 않아(mode=Fitted 줄이 2초 동안 그대로인 때가 없음) 지도 발자국을 비교하지 못했다"
+      note "마지막 카메라 로그: [$c2]"
+      check 1 "목록의 지도 맞춤이 20초 안에 끝나지 않아(mode=Fitted(ALL_ROUTES)나 Fitted(SELECTED_ROUTE) 줄이 2초 동안 그대로인 때가 없음) 지도 발자국을 비교하지 못했다"
+    elif [ -n "$f0" ] && [ $c2_other = 1 ]; then
+      note "마지막 카메라 로그: [$c2]"
+      check 1 "내린 뒤 마지막 카메라 로그가 목록 지도의 것이 아니어서 지도 발자국을 비교하지 못했다"
     elif [ -n "$f0" ] && [ -n "$f2" ]; then
       note "지도 발자국 처음 [$f0] → 내린 뒤 [$f2]"
       check "$([ "$f0" = "$f2" ] && echo 0 || echo 1)" "시트를 올렸다 내려도 지도 표식 위치가 그대로다(#148)"
@@ -493,8 +518,10 @@ if want 6 || want 7; then
     sim_ok=0
     current=6
     if to_list; then
-      card=$(pick_card); tap "$(by_id candidate_time_$card)"
-      if wait_id preview_seat 8; then
+      card=$(pick_card); t=$(by_id candidate_time_$card)
+      # 누를 카드가 없으면 이유를 남기고 흐름 6·7을 실패로 적는다(#305). 빈 좌표로 tap을 부르면 스크립트가 끝난다.
+      if [ -z "$t" ]; then input_problem="후보 목록에서 누를 카드(candidate_time_$card)를 찾지 못했다"
+      elif tap "$t"; wait_id preview_seat 8; then
         tap "$(by_id preview_seat)"
         # 결과의 햇빛 따라가기 진입 행(#226): 제목·보조 문구가 한 노드로 묶여 글자 대신 id로 찾는다.
         if wait_id result_simulation_entry 15; then
