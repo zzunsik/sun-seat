@@ -7,6 +7,7 @@ import com.sunseat.app.domain.LatLng
 import com.sunseat.app.domain.Leg
 import com.sunseat.app.domain.Mode
 import com.sunseat.app.domain.Route
+import com.sunseat.app.domain.SubwayRegion
 import java.time.Duration
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -133,17 +134,19 @@ internal fun PtRoute.toOption(): TransitRouteOption? {
             else -> return null
         }
         val stopNames = p.stops.map { it.name }
+        val path = step.path?.points.orEmpty().mapNotNull { it.toLatLng() }
         legs += Leg(
             transitStepIndex = stepIndex,
             mode = mode,
             busType = if (mode == Mode.BUS) p.vehicles.firstOrNull()?.type else null,
             lineName = p.vehicles.map { it.name }.filter { it.isNotBlank() }.distinct().joinToString(" / ").takeIf { mode != Mode.WALK && it.isNotBlank() },
-            path = step.path?.points.orEmpty().mapNotNull { it.toLatLng() },
+            path = path,
             duration = Duration.ofSeconds(p.time.roundToLong()),
             startName = stopNames.firstOrNull().orEmpty(),
             endName = stopNames.lastOrNull().orEmpty(),
             groundLevel = if (mode == Mode.SUBWAY) {
-                val levels = p.vehicles.map { com.sunseat.app.domain.SubwayGroundData.bundled.section(it.name, stopNames) }
+                val region = SubwayRegion.of(path)
+                val levels = p.vehicles.map { com.sunseat.app.domain.SubwayGroundData.bundled.section(region, it.name, stopNames) }
                 levels.distinct().singleOrNull() ?: com.sunseat.app.domain.GroundLevel.UNKNOWN
             } else com.sunseat.app.domain.GroundLevel.UNKNOWN,
         )
@@ -156,8 +159,9 @@ internal fun PtRoute.toOption(): TransitRouteOption? {
     val expandedLegs = mutableListOf<Leg>()
     val expandedDetails = mutableListOf<TransitLegDetail>()
     legs.zip(details).forEach { (leg, detail) ->
+        val region = SubwayRegion.of(leg.path)
         val levels = detail.stops.zipWithNext { a, b ->
-            detail.vehicles.map { com.sunseat.app.domain.SubwayGroundData.bundled.section(it.name, listOf(a, b)) }
+            detail.vehicles.map { com.sunseat.app.domain.SubwayGroundData.bundled.section(region, it.name, listOf(a, b)) }
                 .distinct().singleOrNull() ?: com.sunseat.app.domain.GroundLevel.UNKNOWN
         }
         // Only split mixed ground-status steps. Station times/coordinates are absent in this API;
