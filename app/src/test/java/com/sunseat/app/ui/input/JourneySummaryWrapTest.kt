@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasAnyAncestor
@@ -116,8 +117,8 @@ class JourneySummaryWrapTest(private val wordJoiner: Boolean) {
 
     /** 후보 목록. [preview]면 첫 후보를 눌러 미리보기를 열고, 아니면 시트를 완전히 펼쳐 축약 여정 바를 띄운다. */
     @OptIn(ExperimentalMaterial3Api::class)
-    private fun candidates(preview: Boolean, fontScale: Float = 1.5f) {
-        val request = CandidatesFixtures.transitRequest.named()
+    private fun candidates(preview: Boolean, fontScale: Float = 1.5f, departure: LocalDateTime? = CandidatesFixtures.transitRequest.departure, bars: Boolean = false) {
+        val request = CandidatesFixtures.transitRequest.named().copy(departure = departure)
         val items = CandidatesFixtures.options.toUi(now)
         lateinit var sheet: androidx.compose.material3.BottomSheetScaffoldState
         lateinit var scope: CoroutineScope
@@ -125,7 +126,9 @@ class JourneySummaryWrapTest(private val wordJoiner: Boolean) {
         content(fontScale) {
             sheet = rememberBottomSheetScaffoldState()
             scope = rememberCoroutineScope()
-            CandidatesScreen(request, state, CandidatesActions(onHighlight = { state = state.copy(selectedId = it.id) }), now = now, scaffoldState = sheet)
+            Box(if (bars) Modifier.windowInsetsPadding(WindowInsets(top = 24.dp, bottom = 24.dp)) else Modifier) {
+                CandidatesScreen(request, state, CandidatesActions(onHighlight = { state = state.copy(selectedId = it.id) }), now = now, scaffoldState = sheet)
+            }
         }
         compose.mainClock.advanceTimeBy(5000)
         if (preview) {
@@ -493,5 +496,145 @@ class JourneySummaryWrapTest(private val wordJoiner: Boolean) {
         assertNamesLine(shown = true, from = from, to = to)
         compose.assertNoTextUnderOverlays(floatingOverScroll = setOf("result_actions_capsule"))
         if (!wordJoiner) compose.onRoot().captureRoboImage("src/test/screenshots/result_journey_nospace_latin_landscape_large.png")
+    }
+
+    // --- 조건 줄("대중교통 · 09:00 출발 · 09:40 도착", #318) ---
+
+    /** [barTag] 안 조건 줄의 실제 배치. 원문([text])으로 찾으므로 낭독 글이 원문 그대로임도 함께 본다. */
+    private fun conditionLayout(barTag: String, text: String): TextLayoutResult {
+        val node = compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag(barTag)), useUnmergedTree = true).fetchSemanticsNode()
+        assertEquals("spoken text is the original", listOf(text), node.config[SemanticsProperties.Text].map { it.text })
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+        return layouts.single()
+    }
+
+    /** 결과 상단 캡슐의 조건 줄 원문. 캡슐의 낭독 글에서 제목이 아닌 글이다. */
+    private fun resultCondition(from: String = fromName, to: String = toName): String {
+        val bar = compose.onNodeWithTag("result_journey_bar").fetchSemanticsNode()
+        return bar.children.flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }.map { it.text }.single { it != "$from → $to" }
+    }
+
+    /** 줄이 바뀌는 자리는 모두 띄어쓰기이고, 글이 끝까지 보인다(잘림·말줄임 없음). */
+    private fun assertConditionWholeWords(what: String, layout: TextLayoutResult) {
+        val shown = layout.shown()
+        for (line in 0 until layout.lineCount - 1) {
+            val end = layout.getLineEnd(line)
+            assertTrue("$what: breaks inside a word at line $line: ${layout.lines()}", shown[end - 1].isWhitespace() || shown[end].isWhitespace())
+        }
+        assertFalse("$what: not ellipsized", layout.ellipsized())
+        assertEquals("$what: shown to the end", shown.trimEnd().length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
+        assertFalse("$what: not cut in height", layout.didOverflowHeight)
+        for (line in 0 until layout.lineCount) assertTrue("$what: line $line stays inside the width", layout.getLineRight(line) <= layout.size.width + 0.5f)
+    }
+
+    private fun assertResultCondition(what: String, lines: Int) {
+        val text = resultCondition()
+        assertTrue("schedule with arrival: $text", Regex("대중교통 · \\d\\d:\\d\\d 출발 · \\d\\d:\\d\\d 도착").matches(text))
+        val layout = conditionLayout("result_journey_bar", text)
+        assertConditionWholeWords(what, layout)
+        assertEquals("$what: ${layout.lines()}", lines, layout.lineCount)
+    }
+
+    // 이슈의 재현 폭: 411dp·1.5배에서 "도 / 착"으로 꺾였다.
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    @Test fun resultConditionLineBreaksBetweenWordsAt411Large() {
+        result()
+        assertResultCondition("411dp 1.5x", lines = 2)
+        compose.assertNoTextUnderOverlays(floatingOverScroll = setOf("result_actions_capsule"))
+        if (!wordJoiner) compose.onRoot().captureRoboImage("src/test/screenshots/result_condition_line_large_text_light.png")
+    }
+
+    @Test fun resultConditionLineBreaksBetweenWordsAt320Large() {
+        result()
+        assertResultCondition("320dp 1.5x", lines = 2)
+        compose.assertNoTextUnderOverlays(floatingOverScroll = setOf("result_actions_capsule"))
+    }
+
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    @Test fun resultConditionLineStaysOnOneLineAtNormalText() {
+        result(fontScale = 1f)
+        assertResultCondition("411dp 1x", lines = 1)
+    }
+
+    // 여러 폭·글자 크기에서 조건 줄은 어절 사이에서만 바뀌고 끝까지 보인다. 후보 화면의 긴 날짜 조건도 같다.
+    @Test fun conditionLineBreaksOnlyBetweenWordsAtEveryWidth() {
+        val conditions = listOf("대중교통 · 22:30 출발 · 22:52 도착", "대중교통 · 11월 16일 23:30 출발", "자가용 · 지금 출발")
+        var scale by mutableStateOf(1f)
+        var width by mutableStateOf(160.dp)
+        var condition by mutableStateOf(conditions.first())
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                SunSeatTheme { JourneySummary("서울역", "강남역", condition, Modifier.width(width).testTag("summary")) }
+            }
+        }
+        var wrapped = 0
+        for (s in listOf(1f, 1.5f, 2f)) for (w in 120..320 step 10) for (c in conditions) {
+            scale = s; width = w.dp; condition = c
+            compose.waitForIdle()
+            val layout = conditionLayout("summary", c)
+            assertConditionWholeWords("${w}dp ${s}x", layout)
+            if (layout.lineCount > 1) wrapped++
+        }
+        assertTrue("some conditions wrap: $wrapped", wrapped > 50)
+    }
+
+    private val longDeparture = LocalDateTime.of(2026, 11, 26, 23, 30)
+    private val longCondition = "대중교통 · 11월 26일 23:30 출발"
+
+    private fun box(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+    /** 조건 줄이 축약 여정 바 안에 다 들어 있다(바 높이가 줄 수만큼 늘어난다). */
+    private fun assertConditionInsideHeader() {
+        val header = box("candidates_header")
+        val text = compose.onNode(hasText(longCondition) and hasAnyAncestor(hasTestTag("candidates_journey_bar")), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("condition $text inside header $header", text.top >= header.top - 0.5f && text.bottom <= header.bottom + 0.5f)
+    }
+
+    // 조건 줄이 두 줄이 되어 바가 높아져도 완전히 펼친 목록 시트는 바 아래에서 시작한다.
+    @Test fun expandedSheetStaysBelowTheTallerJourneyBar() {
+        candidates(preview = false, departure = longDeparture)
+        val layout = conditionLayout("candidates_journey_bar", longCondition)
+        assertConditionWholeWords("expanded 320dp 1.5x", layout)
+        assertEquals(layout.lines().toString(), 2, layout.lineCount)
+        assertConditionInsideHeader()
+        assertTrue("sheet ${box("candidates_sheet")} below header ${box("candidates_header")}", box("candidates_sheet").top >= box("candidates_header").bottom - 1f)
+        compose.assertNoTextUnderOverlays()
+    }
+
+    // 미리보기: 바 → 지도 띠 → 시트 순서로 겹치지 않고, 지도 띠가 남는다.
+    @Test fun previewMapStripStaysBetweenTheTallerBarAndTheSheet() {
+        candidates(preview = true, departure = longDeparture)
+        val layout = conditionLayout("candidates_journey_bar", longCondition)
+        assertConditionWholeWords("preview 320dp 1.5x", layout)
+        assertEquals(layout.lines().toString(), 2, layout.lineCount)
+        assertConditionInsideHeader()
+        val header = box("candidates_header")
+        val map = box("candidate_map")
+        val sheet = box("candidates_preview_sheet")
+        assertTrue("map $map below header $header", map.top >= header.bottom - 1f)
+        assertTrue("map strip left between $header and $sheet", sheet.top - header.bottom >= with(compose.density) { 96.dp.toPx() })
+        compose.assertNoTextUnderOverlays()
+    }
+
+    // 가로(시스템 바 인셋 포함)·1.5배: 왼쪽 바와 지도, 오른쪽 패널이 겹치지 않는다.
+    @Config(qualifiers = "w832dp-h384dp-xxhdpi")
+    @Test fun landscapePreviewBarMapAndPanelDoNotOverlap() {
+        candidates(preview = true, departure = longDeparture, bars = true)
+        assertConditionWholeWords("landscape 1.5x", conditionLayout("candidates_journey_bar", longCondition))
+        assertConditionInsideHeader()
+        val header = box("candidates_header")
+        val map = box("candidate_map")
+        val panel = box("candidates_preview_sheet")
+        assertTrue("map $map below header $header", map.top >= header.bottom - 1f && map.height > 0f)
+        assertTrue("panel $panel beside header $header and map $map", panel.left >= header.right - 1f && panel.left >= map.right - 1f)
+        compose.assertNoTextUnderOverlays()
+    }
+
+    // 가로 결과 캡슐(시스템 바 인셋 포함)의 조건 줄은 한 줄에 다 들어간다.
+    @Config(qualifiers = "w832dp-h384dp-xxhdpi")
+    @Test fun landscapeResultConditionLineFits() {
+        result(bars = true)
+        assertResultCondition("landscape 1.5x", lines = 1)
     }
 }
