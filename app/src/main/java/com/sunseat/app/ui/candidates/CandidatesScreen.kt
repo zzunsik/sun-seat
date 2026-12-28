@@ -620,7 +620,6 @@ private fun Bar(width: Dp, height: Dp, shape: androidx.compose.ui.graphics.Shape
 @Composable
 private fun OptionList(items: List<CandidateUi>, selectedId: Int?, request: TripRequest, content: PaddingValues, scopeNotice: String?, actions: CandidatesActions, listState: LazyListState, onVisibleEnd: (Float) -> Unit, cardFocus: (Int) -> androidx.compose.ui.focus.FocusRequester, screenReader: Boolean) {
     val haptics = rememberSunSeatHaptics()
-    val mostShadeId = remember(items) { mostShadeCandidateId(items) }
     var showScope by remember { mutableStateOf(false) }
     if (showScope && scopeNotice != null) AlertDialog(
         onDismissRequest = { showScope = false },
@@ -656,7 +655,7 @@ private fun OptionList(items: List<CandidateUi>, selectedId: Int?, request: Trip
             Column {
                 CandidateCard(item, item.id == selectedId, request, onClick = { haptics.selectionChanged(); actions.onHighlight(item) }, onView = { haptics.press(); actions.onSelect(item) },
                     // #158: 미리보기를 닫으면 이 카드로 초점을 돌린다. 화면 읽기가 켜져 있으면 터치 모드에서도 초점을 받는다(키보드 모드는 원래 받는다).
-                    modifier = Modifier.focusRequester(cardFocus(item.id)).focusProperties { if (screenReader) canFocus = true }, mostShade = item.id == mostShadeId)
+                    modifier = Modifier.focusRequester(cardFocus(item.id)).focusProperties { if (screenReader) canFocus = true })
                 HorizontalDivider(Modifier.padding(start = Spacing.l), thickness = Sizes.hairline, color = SunSeatTheme.scheme.outlineVariant)
             }
         }
@@ -664,7 +663,7 @@ private fun OptionList(items: List<CandidateUi>, selectedId: Int?, request: Trip
 }
 
 @Composable
-internal fun CandidateCard(item: CandidateUi, selected: Boolean, request: TripRequest, onClick: () -> Unit, onView: () -> Unit, modifier: Modifier = Modifier, mostShade: Boolean = false) {
+internal fun CandidateCard(item: CandidateUi, selected: Boolean, request: TripRequest, onClick: () -> Unit, onView: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = SunSeatTheme.scheme
     val routeColors = SunSeatTheme.route
     val taxi = request.mode == TravelMode.TAXI
@@ -681,12 +680,9 @@ internal fun CandidateCard(item: CandidateUi, selected: Boolean, request: TripRe
                     text = { Text(formatDuration(item.totalDuration), Modifier.testTag("candidate_time_${item.id}"),
                         style = MaterialTheme.typography.titleLarge, color = scheme.onSurface) },
                     action = {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs, Alignment.End), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                        Box {
                             if (item.fastest) Surface(color = scheme.surfaceContainerHigh, shape = MaterialTheme.shapes.small) {
                                 Text(stringResource(R.string.candidates_fastest), Modifier.heightIn(min = Sizes.badgeHeight).padding(horizontal = Spacing.xs), style = MaterialTheme.typography.labelMedium, softWrap = false)
-                            }
-                            if (mostShade) Surface(color = SunSeatTheme.colors.shadeContainer, contentColor = SunSeatTheme.colors.onShadeContainer, shape = MaterialTheme.shapes.small) {
-                                Text(stringResource(R.string.candidates_most_shade), Modifier.heightIn(min = Sizes.badgeHeight).padding(horizontal = Spacing.xs), style = MaterialTheme.typography.labelMedium, softWrap = false)
                             }
                         }
                     },
