@@ -142,6 +142,20 @@ class KakaoTransitRouteApiTest {
         assertEquals(GroundLevel.UNKNOWN, groundLevel("1호선", daejeon, "탄방", "시청", "정부청사"))
     }
 
+    /** 지역이 없는 경로를 역 사이로 나눌 때 수도권으로 대신하지 않는다(#334). 대신하면 시청 앞뒤만 지하로 나뉜다. */
+    @Test
+    fun daejeonLine1StaysUnknownBetweenEveryStation() {
+        assertEquals(setOf(GroundLevel.UNKNOWN), groundLevels("1호선", daejeon, "탄방", "시청", "정부청사", "갈마"))
+    }
+
+    /** 두 지역에 걸친 경로는 역 사이로 나눌 때도 어느 한쪽 지역으로 보지 않는다(#334). 첫 점만, 마지막 점만 보는 잘못은 각각 한 방향에서만 드러난다. */
+    @Test
+    fun pathAcrossTwoRegionsStaysUnknownBetweenEveryStation() {
+        val stops = arrayOf("서울역", "시청", "초량", "부산역")
+        assertEquals("수도권에서 시작", setOf(GroundLevel.UNKNOWN), groundLevels("1호선", seoul + busan, *stops))
+        assertEquals("수도권에서 끝", setOf(GroundLevel.UNKNOWN), groundLevels("1호선", busan + seoul, *stops.reversedArray()))
+    }
+
     @Test
     fun seoulLine1KeepsCapitalData() {
         assertEquals(GroundLevel.BELOW, groundLevel("1호선", seoul, "시청", "시청"))
