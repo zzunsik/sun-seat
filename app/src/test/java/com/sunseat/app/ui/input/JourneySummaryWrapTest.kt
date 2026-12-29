@@ -592,12 +592,16 @@ class JourneySummaryWrapTest(private val wordJoiner: Boolean) {
     }
 
     // 조건 줄이 두 줄이 되어 바가 높아져도 완전히 펼친 목록 시트는 바 아래에서 시작한다.
+    // 시트의 위끝은 손잡이의 위끝이다. candidates_sheet는 손잡이 아래 내용이라 그것만 보면 손잡이가 바를 덮어도 모른다.
     @Test fun expandedSheetStaysBelowTheTallerJourneyBar() {
         candidates(preview = false, departure = longDeparture)
         val layout = conditionLayout("candidates_journey_bar", longCondition)
         assertConditionWholeWords("expanded 320dp 1.5x", layout)
         assertEquals(layout.lines().toString(), 2, layout.lineCount)
         assertConditionInsideHeader()
+        val header = box("candidates_header")
+        val handle = box("candidates_sheet_handle")
+        assertTrue("sheet handle $handle below header $header", handle.top >= header.bottom - 0.5f)
         assertTrue("sheet ${box("candidates_sheet")} below header ${box("candidates_header")}", box("candidates_sheet").top >= box("candidates_header").bottom - 1f)
         compose.assertNoTextUnderOverlays()
     }
