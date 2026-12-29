@@ -63,25 +63,19 @@ class ResultDetailWrapTest(private val wordJoiner: Boolean) {
 
     private val underground = Route(ResultFixtures.transitRoute.legs.take(1).map { it.copy(groundLevel = GroundLevel.BELOW) })
 
-    private val context get() = ApplicationProvider.getApplicationContext<Context>()
-    private var scale by mutableFloatStateOf(1.5f)
-
-    private fun show(result: () -> TripResult) {
+    /** [route]의 결과 화면에서 [textRes] 글을 글자 1.5배·2.0배로 본다. 줄이 하나뿐이면 줄바꿈을 확인하지 못하므로 어느 한 배율에서는 두 줄 이상이어야 한다. */
+    private fun assertWholeWords(textRes: Int, route: Route = ResultFixtures.transitRoute, altitude: Double = DAY) {
+        val text = ApplicationProvider.getApplicationContext<Context>().getString(textRes)
+        val result = ResultFixtures.advisor(90.0, altitude).advise(route, ResultFixtures.departure, SunGoal.AVOID)
+        var scale by mutableFloatStateOf(1.5f)
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale), LocalMapRenderer provides MapRenderer.PREVIEW) {
                 SunSeatTheme {
-                    ResultScreen(ResultFixtures.transitRequest, ResultUiState(SunGoal.AVOID, ResultFixtures.departure, result()), ResultActions(),
+                    ResultScreen(ResultFixtures.transitRequest, ResultUiState(SunGoal.AVOID, ResultFixtures.departure, result), ResultActions(),
                         animateIn = false, zone = ResultFixtures.zone)
                 }
             }
         }
-    }
-
-    /** [route]의 결과 화면에서 [textRes] 글을 글자 1.5배·2.0배로 본다. 줄이 하나뿐이면 줄바꿈을 확인하지 못하므로 어느 한 배율에서는 두 줄 이상이어야 한다. */
-    private fun assertWholeWords(textRes: Int, route: Route = ResultFixtures.transitRoute, altitude: Double = DAY) {
-        val text = context.getString(textRes)
-        val result = ResultFixtures.advisor(90.0, altitude).advise(route, ResultFixtures.departure, SunGoal.AVOID)
-        show { result }
         val lines = listOf(1.5f, 2f).map {
             scale = it
             compose.waitForIdle()
@@ -112,8 +106,17 @@ class ResultDetailWrapTest(private val wordJoiner: Boolean) {
     /** 해가 드는 결과에서 [change]로 햇빛 시간만 바꿔 가며 [textRes] 알약을 본다. 시간 길이에 따라 줄이 바뀌는 자리가 달라져 여러 길이를 쓴다. [wraps]가 false면 모든 크기에서 한 줄에 들어가는 폭이다. */
     private fun assertPillWholeWords(textRes: Int, wraps: Boolean = true, change: TripResult.(Duration) -> TripResult) {
         val base = ResultFixtures.advisor(90.0, DAY).advise(ResultFixtures.transitRoute, ResultFixtures.departure, SunGoal.AVOID)
+        val context = ApplicationProvider.getApplicationContext<Context>()
         var sun by mutableStateOf(Duration.ofMinutes(22))
-        show { base.change(sun) }
+        var scale by mutableFloatStateOf(1.5f)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale), LocalMapRenderer provides MapRenderer.PREVIEW) {
+                SunSeatTheme {
+                    ResultScreen(ResultFixtures.transitRequest, ResultUiState(SunGoal.AVOID, ResultFixtures.departure, base.change(sun)), ResultActions(),
+                        animateIn = false, zone = ResultFixtures.zone)
+                }
+            }
+        }
         val lines = listOf(8L, 22L, 60L, 82L).flatMap { minutes ->
             sun = Duration.ofMinutes(minutes)
             val text = context.getString(textRes, formatDuration(context, sun))
