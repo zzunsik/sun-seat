@@ -384,7 +384,8 @@ private fun ResultContent(
                 )
                 when {
                     noSun -> {
-                        Text(stringResource(if (result.onlyExcludedRides()) R.string.result_no_outdoor_detail else R.string.result_no_sun_detail), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                        // 큰 글자에서도 어절 사이에서만 줄을 바꾼다. docs/DESIGN.md 4.4 (#325)
+                        WordText(stringResource(if (result.onlyExcludedRides()) R.string.result_no_outdoor_detail else R.string.result_no_sun_detail), style = MaterialTheme.typography.bodyMedium.bodyByWords(), color = scheme.onSurfaceVariant)
                         QuietButton(onClick = actions.onRestart, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(if (result.onlyExcludedRides()) R.string.result_find_route else R.string.result_change_time), style = MaterialTheme.typography.labelLarge)
                         }
@@ -609,7 +610,7 @@ private fun SimulationEntryRow(onClick: () -> Unit, modifier: Modifier = Modifie
             Icon(painterResource(R.drawable.ic_ms_play_arrow), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.simulation_title), style = MaterialTheme.typography.titleSmall)
-                Text(stringResource(R.string.result_simulation_entry_detail), style = MaterialTheme.typography.bodySmall)
+                WordText(stringResource(R.string.result_simulation_entry_detail), style = MaterialTheme.typography.bodySmall.bodyByWords()) // #325
             }
             Icon(painterResource(R.drawable.ic_ms_chevron_right), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
         }

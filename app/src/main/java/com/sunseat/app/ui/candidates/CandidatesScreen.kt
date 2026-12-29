@@ -111,6 +111,7 @@ import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
 import com.sunseat.app.ui.theme.TransitLineColors
 import com.sunseat.app.ui.theme.bodyByWords
+import com.sunseat.app.ui.theme.ellipsizedByWords
 import com.sunseat.app.ui.theme.rememberSunSeatHaptics
 import com.valentinilk.shimmer.shimmer
 import java.time.format.DateTimeFormatter
@@ -651,9 +652,10 @@ private fun OptionList(items: List<CandidateUi>, selectedId: Int?, request: Trip
         }
         // #134: 목록 항목은 자체 좌우 여백을 갖는다(LazyColumn은 위·아래 여백만 받는다). 안내 줄도 후보 행과 같은 화면 여백에서 시작한다.
         request.departure?.let { departure -> item(key = "time_basis") {
-            Text(stringResource(R.string.candidates_time_basis, departure.format(DateTimeFormatter.ofPattern("M월 d일 HH:mm"))),
-                Modifier.fillMaxWidth().padding(horizontal = Spacing.screen),
-                style = MaterialTheme.typography.bodySmall, color = SunSeatTheme.scheme.onSurfaceVariant)
+            // 큰 글자에서도 "30 / 일"처럼 꺾이지 않는다. docs/DESIGN.md 4.4 (#325)
+            WordText(stringResource(R.string.candidates_time_basis, departure.format(DateTimeFormatter.ofPattern("M월 d일 HH:mm"))),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.screen),
+                style = MaterialTheme.typography.bodySmall.ellipsizedByWords(), color = SunSeatTheme.scheme.onSurfaceVariant)
         } }
         items(items, key = { it.id }) { item ->
             Column {
@@ -710,8 +712,8 @@ internal fun CandidateCard(item: CandidateUi, selected: Boolean, request: TripRe
                         val line = item.chips.getOrNull(range.first)?.lineName.orEmpty().ifBlank { routeBoardingLabel(item, range.first, taxi) }
                         listOf(stop, line).filter { it.isNotBlank() }.joinToString(" ")
                     } + listOfNotNull(rides.lastOrNull()?.let { item.chosen.route.legs[it.last].endName.ifBlank { item.alightAt } }?.takeIf { it.isNotBlank() })
-                    Text(boardingLabels.joinToString(" → "), Modifier.testTag("candidate_boarding_${item.id}"),
-                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurface)
+                    WordText(boardingLabels.joinToString(" → "), modifier = Modifier.testTag("candidate_boarding_${item.id}"),
+                        style = MaterialTheme.typography.bodySmall.ellipsizedByWords(), color = scheme.onSurface)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.Bottom) {
                     FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
@@ -722,9 +724,9 @@ internal fun CandidateCard(item: CandidateUi, selected: Boolean, request: TripRe
                         result.advice == com.sunseat.app.domain.TripAdvice.NoSun -> Text(stringResource(R.string.candidates_no_sun), style = MaterialTheme.typography.bodySmall)
                         else -> {
                             com.sunseat.app.ui.components.ExposurePill(com.sunseat.app.ui.components.Exposure.Shade,
-                                stringResource(R.string.result_shade, formatDuration(result.shadeIfFollowed, zeroOk = true)), compact = true)
+                                stringResource(R.string.result_shade, formatDuration(result.shadeIfFollowed, zeroOk = true)), compact = true, byWords = true)
                             com.sunseat.app.ui.components.ExposurePill(com.sunseat.app.ui.components.Exposure.Sun,
-                                stringResource(R.string.result_sun, formatDuration(result.sunIfFollowed, zeroOk = true)), compact = true)
+                                stringResource(R.string.result_sun, formatDuration(result.sunIfFollowed, zeroOk = true)), compact = true, byWords = true)
                         }
                     }
                     }
