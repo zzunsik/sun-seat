@@ -19,10 +19,14 @@ import com.sunseat.app.ui.theme.CapsuleShape
 import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
+import com.sunseat.app.ui.theme.ellipsizedByWords
 
 enum class Exposure { Sun, Shade }
 
-/** 햇빛·그늘 시간 알약. 색과 함께 아이콘·글자로 구분한다. [showIcon]이 false면 글자만 둔다(폭이 좁은 해 방향 도식, #243). */
+/**
+ * 햇빛·그늘 시간 알약. 색과 함께 아이콘·글자로 구분한다. [showIcon]이 false면 글자만 둔다(폭이 좁은 해 방향 도식, #243).
+ * [byWords]면 한 줄에 안 들어갈 때 띄어쓰기 사이에서만 줄을 바꾼다("그늘 23 / 분"이 아니라 "그늘 / 23분", 후보 카드, #325).
+ */
 @Composable
 fun ExposurePill(
     exposure: Exposure,
@@ -30,6 +34,7 @@ fun ExposurePill(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     showIcon: Boolean = true,
+    byWords: Boolean = false,
     onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
     val c = SunSeatTheme.colors
@@ -51,7 +56,8 @@ fun ExposurePill(
             tint = fg,
             modifier = Modifier.size(Sizes.iconSmall),
         )
-        Text(text, style = MaterialTheme.typography.labelMedium, color = fg, onTextLayout = onTextLayout)
+        if (byWords) WordText(text, style = MaterialTheme.typography.labelMedium.ellipsizedByWords(), color = fg, onTextLayout = onTextLayout)
+        else Text(text, style = MaterialTheme.typography.labelMedium, color = fg, onTextLayout = onTextLayout)
     }
 }
 
