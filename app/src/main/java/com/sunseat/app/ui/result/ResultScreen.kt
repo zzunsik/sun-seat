@@ -405,7 +405,8 @@ private fun ResultContent(
                             )
                         }
                         if (!result.aheadSun.isZero) {
-                            ExposurePill(Exposure.Sun, stringResource(R.string.result_ahead_sun, formatDuration(result.aheadSun)))
+                            // 큰 글자에서도 "22 / 분"으로 꺾이지 않는다. docs/DESIGN.md 4.4 (#342)
+                            ExposurePill(Exposure.Sun, stringResource(R.string.result_ahead_sun, formatDuration(result.aheadSun)), byWords = true)
                         }
                         // #263: 날씨 안내는 결론·숫자 타일 아래에 늦게 붙는다. 위쪽은 밀리지 않고 아래 묶음만 내려간다(DESIGN 12.4).
                         WeatherSummaryAppear(result, weather, reduce)
@@ -651,7 +652,7 @@ private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: Z
                     style = legNote,
                     color = scheme.onSurfaceVariant,
                 )
-                if (!leg.aheadSun.isZero) ExposurePill(Exposure.Sun, stringResource(R.string.result_ahead_sun, formatDuration(leg.aheadSun)))
+                if (!leg.aheadSun.isZero) ExposurePill(Exposure.Sun, stringResource(R.string.result_ahead_sun, formatDuration(leg.aheadSun)), byWords = true)
                 LegWeatherLine(weather, leg.index)
             }
             is LegAdvice.Sit -> {
@@ -665,7 +666,7 @@ private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: Z
                 SeatDetails(leg, a, mode, departure, zone)
                 val got = leg.followedSun ?: leg.sun(a.side)
                 if (got.isZero) ExposurePill(Exposure.Shade, stringResource(R.string.result_leg_shade))
-                else ExposurePill(Exposure.Sun, stringResource(R.string.result_leg_sun, formatDuration(got)))
+                else ExposurePill(Exposure.Sun, stringResource(R.string.result_leg_sun, formatDuration(got)), byWords = true)
                 // #263: 구간 결론(노출 알약) 바로 아래. 버스·지하철 모두 "구간 결론 → 날씨 → 세부" 순서다.
                 LegWeatherLine(weather, leg.index)
                 if (subway) {
