@@ -112,15 +112,28 @@ class KakaoTransitRouteApiTest {
     private val daejeon = listOf(LatLng(36.34, 127.39), LatLng(36.36, 127.38))
     private val gwangju = listOf(LatLng(35.12, 126.77), LatLng(35.14, 126.79))
 
-    private fun groundLevel(line: String, path: List<LatLng>, vararg stops: String) = PtRoute(steps = listOf(PtStep(
+    /** 단계를 나눈 뒤 모든 구간에 나온 판정. 나뉘어 판정이 섞이면 둘 이상이다. */
+    private fun groundLevels(line: String, path: List<LatLng>, vararg stops: String) = PtRoute(steps = listOf(PtStep(
         properties = PtStepProperties(type = "SUBWAY", stops = stops.map { PtStop(it) }, vehicles = listOf(PtVehicle(line))),
         path = PtPath(path.map { listOf(it.longitude, it.latitude) }),
-    ))).toOption()!!.route.legs.map { it.groundLevel }.distinct().single()
+    ))).toOption()!!.route.legs.map { it.groundLevel }.toSet()
+
+    private fun groundLevel(line: String, path: List<LatLng>, vararg stops: String) = groundLevels(line, path, *stops).single()
 
     @Test
     fun busanLine1DoesNotUseCapitalData() {
         assertEquals(GroundLevel.UNKNOWN, groundLevel("1호선", busan, "시청", "시청"))
         assertEquals(GroundLevel.UNKNOWN, groundLevel("1호선", busan, "양정", "시청", "연산"))
+    }
+
+    /** 역 사이로 나눌 때도 그 단계의 지역을 쓴다(#327). 수도권으로 보면 시청 앞뒤만 지하로 나뉜다. */
+    @Test
+    fun busanLine1StaysUnknownBetweenEveryStation() {
+        val path = listOf(LatLng(35.12, 129.04), LatLng(35.16, 129.06), LatLng(35.19, 129.08)) // 부산역, 부전, 연산
+        assertEquals(
+            setOf(GroundLevel.UNKNOWN),
+            groundLevels("1호선", path, "부산역", "초량", "부전", "양정", "시청(연제)", "연산"),
+        )
     }
 
     @Test

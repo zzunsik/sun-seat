@@ -11,8 +11,8 @@ enum class GroundLevel { ABOVE, BELOW, UNKNOWN }
  * @property aliases 경로 응답의 노선 이름 → `subway_ground.csv`의 노선 이름
  */
 enum class SubwayRegion(
-    private val latitudes: ClosedFloatingPointRange<Double>,
-    private val longitudes: ClosedFloatingPointRange<Double>,
+    internal val latitudes: ClosedFloatingPointRange<Double>,
+    internal val longitudes: ClosedFloatingPointRange<Double>,
     internal val lines: Set<String>,
     internal val aliases: Map<String, String> = emptyMap(),
 ) {
