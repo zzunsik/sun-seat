@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -93,7 +94,10 @@ class KakaoGatewayFlowTest {
 
         server.transit = { FakeKakaoServer.json(com.sunseat.app.data.network.fixture("kakao/transit_routes.json")) }
         clickText(text(R.string.search_retry))
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(text(R.string.candidates_error_quota)).fetchSemanticsNodes().isEmpty() }
+        // 오류 문구는 요청이 서버에 닿기 전에 사라진다(#326). 요청이 닿고 경로가 화면에 나온 뒤에 세어 더 간 요청도 잡는다.
+        compose.waitUntil(10_000) { server.transitRequests > before }
+        waitForText("30분")
+        compose.onNodeWithText(text(R.string.candidates_error_quota)).assertDoesNotExist()
         assertEquals(before + 1, server.transitRequests)
     }
 

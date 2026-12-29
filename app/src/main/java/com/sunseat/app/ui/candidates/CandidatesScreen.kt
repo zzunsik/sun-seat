@@ -101,12 +101,15 @@ import com.sunseat.app.ui.components.FloatingCapsule
 import com.sunseat.app.ui.components.PrimaryButton
 import com.sunseat.app.ui.components.QuietButton
 import com.sunseat.app.ui.components.SunLoader
+import com.sunseat.app.ui.components.WordText
 import com.sunseat.app.ui.formatDuration
+import com.sunseat.app.ui.result.onlyExcludedRides
 import com.sunseat.app.ui.theme.CapsuleShape
 import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
 import com.sunseat.app.ui.theme.TransitLineColors
+import com.sunseat.app.ui.theme.bodyByWords
 import com.sunseat.app.ui.theme.rememberSunSeatHaptics
 import com.valentinilk.shimmer.shimmer
 import java.time.format.DateTimeFormatter
@@ -713,6 +716,7 @@ internal fun CandidateCard(item: CandidateUi, selected: Boolean, request: TripRe
                     val result = item.chosen.cachedResult
                     when {
                         result == null -> Text(stringResource(R.string.candidates_calculating_sun), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                        result.onlyExcludedRides() -> WordText(stringResource(R.string.result_no_outdoor), style = MaterialTheme.typography.bodySmall.bodyByWords())
                         result.advice == com.sunseat.app.domain.TripAdvice.NoSun -> Text(stringResource(R.string.candidates_no_sun), style = MaterialTheme.typography.bodySmall)
                         result.sunIfFollowed.isZero && result.shadeIfFollowed.isZero -> Text(stringResource(R.string.result_no_outdoor), style = MaterialTheme.typography.bodySmall)
                         else -> {
