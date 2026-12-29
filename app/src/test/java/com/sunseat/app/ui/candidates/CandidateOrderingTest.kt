@@ -46,6 +46,29 @@ class CandidateOrderingTest {
         assertEquals(listOf(1, 2, 0), orderCandidates(received, CandidateSort.SUN, emptySet(), SunGoal.AVOID).map { it.id })
         assertEquals(listOf(2, 1, 0), orderCandidates(received, CandidateSort.SUN, emptySet(), SunGoal.SEEK).map { it.id })
     }
+    /** 지상 구간만 타는 후보의 햇빛·그늘 시간과 총시간을 정한다. 총시간은 햇빛 순서와 다르게 넣어 우연히 맞는 정렬을 가려낸다. */
+    private fun withTimes(id: Int, sun: Long, shade: Long, total: Long): CandidateUi = withSun(base[1], sun).let {
+        it.copy(id = id, totalDuration = Duration.ofMinutes(total),
+            chosen = it.chosen.copy(cachedResult = it.chosen.cachedResult!!.copy(shadeIfFollowed = Duration.ofMinutes(shade))))
+    }
+    /** 그늘이 0분이어도 햇빛이 있으면 비교할 값이 있는 후보다. 뒤로 밀리지 않고 햇빛 시간대로 가운데에 선다(#337). */
+    @Test fun sunOnlyCandidateIsComparedInBothSunSorts() {
+        val less = withTimes(id = 0, sun = 10, shade = 10, total = 60)
+        val sunOnly = withTimes(id = 1, sun = 20, shade = 0, total = 40)
+        val more = withTimes(id = 2, sun = 30, shade = 5, total = 50)
+        val received = listOf(more, less, sunOnly)
+        assertEquals(listOf(0, 1, 2), orderCandidates(received, CandidateSort.SUN, emptySet(), SunGoal.AVOID).map { it.id })
+        assertEquals(listOf(2, 1, 0), orderCandidates(received, CandidateSort.SUN, emptySet(), SunGoal.SEEK).map { it.id })
+    }
+    /** 두 햇빛 정렬은 햇빛 시간으로 세운다. 그늘 시간·햇빛과 그늘의 합·총시간·받은 순서로는 이 순서가 나오지 않는다(#337). */
+    @Test fun sunSortsUseSunTimeWhenShadeOrderDiffers() {
+        val least = withTimes(id = 0, sun = 10, shade = 5, total = 50)
+        val middle = withTimes(id = 1, sun = 20, shade = 40, total = 40)
+        val most = withTimes(id = 2, sun = 30, shade = 15, total = 60)
+        val received = listOf(middle, most, least)
+        assertEquals(listOf(0, 1, 2), orderCandidates(received, CandidateSort.SUN, emptySet(), SunGoal.AVOID).map { it.id })
+        assertEquals(listOf(2, 1, 0), orderCandidates(received, CandidateSort.SUN, emptySet(), SunGoal.SEEK).map { it.id })
+    }
     @Test fun filtersUseOrAndCanReturnEmpty() {
         assertEquals(listOf(1, 2), orderCandidates(items, CandidateSort.RECOMMENDED, setOf(TransitRouteType.BUS, TransitRouteType.BUS_AND_SUBWAY), SunGoal.AVOID).map { it.id })
         assertTrue(orderCandidates(items, CandidateSort.TIME, setOf(TransitRouteType.OTHER), SunGoal.AVOID).isEmpty())
