@@ -271,7 +271,7 @@ fun travelModeLabel(mode: TravelMode): String = stringResource(when (mode) {
 /**
  * 축약 여정 바의 글(DESIGN 5.1): 1줄 "출발 → 도착"(`titleMedium`, 이름 2줄) + 2줄 조건(`bodySmall`).
  * 후보 완전 확장·미리보기의 상단 바와 결과의 상단 캡슐이 같이 쓴다.
- * 줄은 어절(띄어쓰기) 사이에서만 바꾼다(DESIGN 4.4, #242). 말줄임과 함께 쓰므로 균형 줄바꿈이 아니라 앞줄부터 채운다([ellipsizedByWords]).
+ * 두 글 모두 줄은 어절(띄어쓰기) 사이에서만 바꾼다(DESIGN 4.4, #242, #318). 이름 줄은 말줄임과 함께 쓰므로 균형 줄바꿈이 아니라 앞줄부터 채운다([ellipsizedByWords]).
  *
  * #283: 출발지가 "→"와 함께 한 줄에 들어가면 "출발 → 도착"을 이어 2줄까지 줄바꿈하고 말줄임한다. 들어가지 않으면
  * 첫 줄에 출발지, 둘째 줄에 "→ 도착지"를 두고 각각 한 줄로 말줄임한다(출발지가 길어도 도착지가 보인다). 판단은 실제 폭으로 잰다.
@@ -310,7 +310,8 @@ fun JourneySummary(
                         },
                 ) { _, _ -> layout(maxOf(first.size.width, second.size.width), title.height) {} }
             }
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            // #318: 조건 줄도 어절 사이에서만 꺾는다. 줄 수를 제한하지 않아 말줄임은 없고, 위 이름 줄처럼 앞줄부터 채운다.
+            WordText(subtitle, style = MaterialTheme.typography.bodySmall.ellipsizedByWords(), color = scheme.onSurfaceVariant)
         }
     }
 }
