@@ -5,6 +5,7 @@ import com.sunseat.app.data.network.ApiResult
 import com.sunseat.app.data.network.enqueueJson
 import com.sunseat.app.data.network.fixture
 import com.sunseat.app.data.network.kakaoRetrofit
+import com.sunseat.app.domain.GroundLevel
 import com.sunseat.app.domain.LatLng
 import com.sunseat.app.domain.Mode
 import java.time.Duration
@@ -105,10 +106,101 @@ class KakaoTransitRouteApiTest {
         assertEquals(listOf("100", "200"), option.legDetails[0].vehicles.map { it.name })
     }
 
+    // 지방 지하철도 노선 이름이 "1호선"으로 온다(#317). 좌표는 공개된 역의 소수점 둘째 자리 값이다.
+    private val seoul = listOf(LatLng(37.55, 126.97), LatLng(37.57, 126.98))
+    private val busan = listOf(LatLng(35.17, 129.07), LatLng(35.19, 129.08))
+    private val daejeon = listOf(LatLng(36.34, 127.39), LatLng(36.36, 127.38))
+    private val gwangju = listOf(LatLng(35.12, 126.77), LatLng(35.14, 126.79))
+
+    /** 단계를 나눈 뒤 모든 구간에 나온 판정. 나뉘어 판정이 섞이면 둘 이상이다. */
+    private fun groundLevels(line: String, path: List<LatLng>, vararg stops: String) = PtRoute(steps = listOf(PtStep(
+        properties = PtStepProperties(type = "SUBWAY", stops = stops.map { PtStop(it) }, vehicles = listOf(PtVehicle(line))),
+        path = PtPath(path.map { listOf(it.longitude, it.latitude) }),
+    ))).toOption()!!.route.legs.map { it.groundLevel }.toSet()
+
+    private fun groundLevel(line: String, path: List<LatLng>, vararg stops: String) = groundLevels(line, path, *stops).single()
+
+    @Test
+    fun busanLine1DoesNotUseCapitalData() {
+        assertEquals(GroundLevel.UNKNOWN, groundLevel("1호선", busan, "시청", "시청"))
+        assertEquals(GroundLevel.UNKNOWN, groundLevel("1호선", busan, "양정", "시청", "연산"))
+    }
+
+    /** 역 사이로 나눌 때도 그 단계의 지역을 쓴다(#327). 수도권으로 보면 시청 앞뒤만 지하로 나뉜다. */
+    @Test
+    fun busanLine1StaysUnknownBetweenEveryStation() {
+        val path = listOf(LatLng(35.12, 129.04), LatLng(35.16, 129.06), LatLng(35.19, 129.08)) // 부산역, 부전, 연산
+        assertEquals(
+            setOf(GroundLevel.UNKNOWN),
+            groundLevels("1호선", path, "부산역", "초량", "부전", "양정", "시청(연제)", "연산"),
+        )
+    }
+
+    @Test
+    fun daejeonLine1DoesNotUseCapitalData() {
+        assertEquals(GroundLevel.UNKNOWN, groundLevel("1호선", daejeon, "시청", "시청"))
+        assertEquals(GroundLevel.UNKNOWN, groundLevel("1호선", daejeon, "탄방", "시청", "정부청사"))
+    }
+
+    @Test
+    fun seoulLine1KeepsCapitalData() {
+        assertEquals(GroundLevel.BELOW, groundLevel("1호선", seoul, "시청", "시청"))
+        assertEquals(GroundLevel.BELOW, groundLevel("1호선", seoul, "서울역", "시청", "종각"))
+    }
+
+    @Test
+    fun gwangjuLine1UsesGwangjuData() {
+        assertEquals(GroundLevel.ABOVE, groundLevel("1호선", gwangju, "평동", "평동"))
+        assertEquals(GroundLevel.BELOW, groundLevel("1호선", gwangju, "도산", "광주송정역"))
+    }
+
+    @Test
+    fun subwayWithoutCoordinatesIsUnknown() {
+        assertEquals(GroundLevel.UNKNOWN, groundLevel("1호선", emptyList(), "서울역", "시청"))
+        assertEquals(GroundLevel.UNKNOWN, groundLevel("2호선", emptyList(), "성수", "건대입구"))
+    }
+
+    /** 내장 데이터의 모든 행을, 그 노선이 실제로 닿는 끝 좌표마다 판정해 파일에 적힌 값과 대조한다. */
+    @Test
+    fun everyBundledLineKeepsItsLevelAtItsOutermostStations() {
+        val rows = checkNotNull(javaClass.getResourceAsStream("/subway_ground.csv")).bufferedReader()
+            .useLines { lines -> lines.drop(1).filter { it.isNotBlank() }.map { it.split(',') }.toList() }
+        assertEquals(rows.map { it[0] }.toSet(), outermostStations.keys)
+        val changed = rows.flatMap { (line, station, level) ->
+            outermostStations.getValue(line).filter { at ->
+                groundLevel(line, listOf(at, at), station, station) != GroundLevel.valueOf(level)
+            }.map { "$line $station $it" }
+        }
+        assertEquals(emptyList<String>(), changed)
+    }
+
+    /** 내장 데이터에 있는 노선마다 양 끝과 바깥쪽 역의 좌표(소수점 둘째 자리). */
+    private val outermostStations = mapOf(
+        "1호선" to listOf(LatLng(38.10, 127.07), LatLng(36.77, 126.95), LatLng(37.48, 126.62), LatLng(36.81, 127.15)), // 연천, 신창, 인천, 천안
+        "2호선" to listOf(LatLng(37.57, 127.02), LatLng(37.48, 126.98), LatLng(37.53, 126.85), LatLng(37.51, 127.10)), // 신설동, 사당, 까치산, 잠실
+        "3호선" to listOf(LatLng(37.68, 126.75), LatLng(37.50, 127.13)), // 대화, 오금
+        "4호선" to listOf(LatLng(37.67, 127.08), LatLng(37.36, 126.74)), // 당고개, 오이도
+        "5호선" to listOf(LatLng(37.58, 126.81), LatLng(37.54, 127.22), LatLng(37.50, 127.15)), // 방화, 하남검단산, 마천
+        "6호선" to listOf(LatLng(37.60, 126.92), LatLng(37.61, 127.10)), // 응암, 신내
+        "7호선" to listOf(LatLng(37.70, 127.05), LatLng(37.51, 126.68)), // 장암, 석남
+        "8호선" to listOf(LatLng(37.56, 127.14), LatLng(37.43, 127.13)), // 암사역사공원, 모란
+        "경강선" to listOf(LatLng(37.39, 127.11), LatLng(37.28, 127.63)), // 판교, 여주
+        "경의중앙선" to listOf(LatLng(37.88, 126.77), LatLng(37.48, 127.63)), // 운천, 지평
+        "경춘선" to listOf(LatLng(37.58, 127.05), LatLng(37.88, 127.72)), // 청량리, 춘천
+        "서해선" to listOf(LatLng(37.68, 126.77), LatLng(37.52, 126.80)), // 일산, 원종
+        "수인분당선" to listOf(LatLng(37.56, 127.04), LatLng(37.27, 127.00), LatLng(37.48, 126.62)), // 왕십리, 수원, 인천
+        "인천1호선" to listOf(LatLng(37.57, 126.74), LatLng(37.40, 126.63)), // 계양, 국제업무지구
+        "인천2호선" to listOf(LatLng(37.59, 126.63), LatLng(37.44, 126.76)), // 검단오류, 운연
+        "광주1호선" to listOf(LatLng(35.12, 126.77), LatLng(35.11, 126.93)), // 평동, 녹동
+        "대경선" to listOf(LatLng(36.10, 128.36), LatLng(35.82, 128.73)), // 사곡, 경산
+        "동해선" to listOf(LatLng(35.16, 129.06), LatLng(35.51, 129.32)), // 부전, 개운포
+    )
+
     @Test
     fun marksSubwayPlatformsFromBundledData() {
         fun option(line: String, vararg stops: String) = PtRoute(steps = listOf(PtStep(
             properties = PtStepProperties(type = "SUBWAY", stops = stops.map { PtStop(it) }, vehicles = listOf(PtVehicle(line))),
+            path = PtPath(seoul.map { listOf(it.longitude, it.latitude) }),
         ))).toOption()!!.route.legs.single().groundLevel
         assertEquals(com.sunseat.app.domain.GroundLevel.ABOVE, option("2호선", "성수", "건대입구", "구의"))
         assertEquals(com.sunseat.app.domain.GroundLevel.BELOW, option("2호선", "시청", "을지로입구"))
