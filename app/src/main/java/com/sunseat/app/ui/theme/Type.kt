@@ -88,6 +88,7 @@ fun TextStyle.headingByWords(): WordStyle = WordStyle(this, LineBreak.Heading)
 /**
  * 줄 수를 제한하고 말줄임하는 글(축약 여정 바의 "출발 → 도착") 줄바꿈: 앞줄부터 채우는 줄바꿈(`LineBreak.Simple`) + 어절 단위([byWords]).
  * 균형 줄바꿈은 잘리기 전의 모든 줄을 고르게 맞추므로, 2줄에서 자르면 첫 줄이 덜 차고 보이는 이름이 줄어든다.
+ * 줄 수를 제한하지 않는 글인 축약 여정 바의 조건 줄("대중교통 · 22:30 출발 · 22:52 도착")도 이 줄바꿈을 쓴다. 이 줄은 말줄임하지 않고 다음 줄로 넘긴다.
  * docs/DESIGN.md 4.4 (#242)
  */
 fun TextStyle.ellipsizedByWords(): WordStyle = WordStyle(this, LineBreak.Simple)

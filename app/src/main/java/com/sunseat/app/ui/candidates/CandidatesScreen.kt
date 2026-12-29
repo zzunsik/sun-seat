@@ -720,7 +720,6 @@ internal fun CandidateCard(item: CandidateUi, selected: Boolean, request: TripRe
                         result == null -> Text(stringResource(R.string.candidates_calculating_sun), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                         result.onlyExcludedRides() -> WordText(stringResource(R.string.result_no_outdoor), style = MaterialTheme.typography.bodySmall.bodyByWords())
                         result.advice == com.sunseat.app.domain.TripAdvice.NoSun -> Text(stringResource(R.string.candidates_no_sun), style = MaterialTheme.typography.bodySmall)
-                        result.sunIfFollowed.isZero && result.shadeIfFollowed.isZero -> Text(stringResource(R.string.result_no_outdoor), style = MaterialTheme.typography.bodySmall)
                         else -> {
                             com.sunseat.app.ui.components.ExposurePill(com.sunseat.app.ui.components.Exposure.Shade,
                                 stringResource(R.string.result_shade, formatDuration(result.shadeIfFollowed, zeroOk = true)), compact = true, byWords = true)
