@@ -42,6 +42,19 @@ class SubwayGroundDataTest {
         assertNull(SubwayRegion.of(emptyList()))
     }
 
+    /** 겹치면 먼저 적힌 지역이 골라진다(#327). 범위는 끝값을 포함하므로 경계가 맞닿아도 겹친 것이다. */
+    @Test fun regionBoundsDoNotOverlap() {
+        fun overlaps(a: ClosedFloatingPointRange<Double>, b: ClosedFloatingPointRange<Double>) =
+            a.start <= b.endInclusive && b.start <= a.endInclusive
+        val regions = SubwayRegion.entries
+        val overlapping = regions.flatMapIndexed { i, a ->
+            regions.drop(i + 1)
+                .filter { b -> overlaps(a.latitudes, b.latitudes) && overlaps(a.longitudes, b.longitudes) }
+                .map { b -> "$a-$b" }
+        }
+        assertEquals(emptyList<String>(), overlapping)
+    }
+
     @Test fun normalizationDoesNotCrossLines() {
         assertEquals("서울", SubwayGroundData.normalizeStation(" 서울역 (부역명) "))
         assertEquals(data.level(SubwayRegion.CAPITAL, "1호선", "서울"), data.level(SubwayRegion.CAPITAL, "수도권 1호선", "서울역"))
