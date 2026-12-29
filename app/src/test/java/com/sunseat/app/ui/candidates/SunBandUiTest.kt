@@ -35,14 +35,13 @@ class SunBandUiTest {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, if (large) 1.5f else 1f)) {
                 SunSeatTheme(darkTheme = dark) {
-                    CandidateCard(item, true, CandidatesFixtures.transitRequest, {}, {}, mostShade = !night)
+                    CandidateCard(item, true, CandidatesFixtures.transitRequest, {}, {})
                 }
             }
         }
         compose.onNodeWithTag("candidate_sun_band_0", useUnmergedTree = true).assertExists()
         if (!night) {
-            compose.onNodeWithText("그늘 가장 많음", useUnmergedTree = true).assertIsDisplayed()
-            listOf("가장 빠름", "그늘 가장 많음").forEach { label ->
+            listOf("가장 빠름").forEach { label ->
                 val layouts = mutableListOf<TextLayoutResult>()
                 compose.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
                 assertTrue("Text layout available: $label", layouts.isNotEmpty())
@@ -55,7 +54,8 @@ class SunBandUiTest {
                     assertTrue("Full badge height: $label", layout.multiParagraph.height <= layout.size.height)
                 }
             }
-        } else compose.onNodeWithText("그늘 가장 많음", useUnmergedTree = true).assertDoesNotExist()
+        }
+        compose.onNodeWithText("그늘 가장 많음", useUnmergedTree = true).assertDoesNotExist()
         compose.onRoot().tryPerformAccessibilityChecks()
         compose.onRoot().captureRoboImage("src/test/screenshots/candidates_sun_band_${if (night) "night_" else ""}${if (large) "large_" else ""}${if (dark) "dark" else "light"}.png")
     }
