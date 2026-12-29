@@ -60,6 +60,7 @@ import androidx.compose.material3.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.displayCutout
@@ -684,8 +685,9 @@ internal fun CandidateCard(item: CandidateUi, selected: Boolean, request: TripRe
                         style = MaterialTheme.typography.titleLarge, color = scheme.onSurface) },
                     action = {
                         Box {
-                            if (item.fastest) Surface(color = scheme.surfaceContainerHigh, shape = MaterialTheme.shapes.small) {
-                                Text(stringResource(R.string.candidates_fastest), Modifier.heightIn(min = Sizes.badgeHeight).padding(horizontal = Spacing.xs), style = MaterialTheme.typography.labelMedium, softWrap = false)
+                            // #333: 고른 행의 배경이 surfaceContainerHigh라 같은 면을 쓰면 배지가 묻힌다
+                            if (item.fastest) Surface(color = if (selected) scheme.surface else scheme.surfaceContainerHigh, shape = MaterialTheme.shapes.small) {
+                                Text(stringResource(R.string.candidates_fastest), Modifier.heightIn(min = Sizes.badgeHeight).wrapContentHeight().padding(horizontal = Spacing.xs), style = MaterialTheme.typography.labelMedium, softWrap = false)
                             }
                         }
                     },
