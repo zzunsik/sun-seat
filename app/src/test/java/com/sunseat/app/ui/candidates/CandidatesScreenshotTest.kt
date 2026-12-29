@@ -306,6 +306,22 @@ class CandidatesScreenshotTest {
     fun readableDarkSmallLarge() = readableCard(true, large = true)
     @Test fun readableMissing() = readableCard(false, missing = true)
 
+    /** #337: 낮에 지하 구간만 타는 후보 카드. "해 없음"이나 그늘·햇빛 시간 대신 "자리 추천할 구간이 없어요"가 나온다(#332). */
+    private fun noOutdoorCard(dark: Boolean) {
+        compose.enableAccessibilityChecks()
+        val base = CandidatesFixtures.subwayOnly.toUi(0, java.time.LocalDateTime.of(2026, 11, 15, 9, 0), false)
+        val route = base.chosen.route.copy(legs = base.chosen.route.legs.map { it.copy(groundLevel = com.sunseat.app.domain.GroundLevel.BELOW) })
+        val result = com.sunseat.app.ui.result.ResultFixtures.advisor(90.0, 15.0)
+            .advise(route, java.time.Instant.parse("2026-11-15T00:00:00Z"), transitRequest.goal, totalDuration = base.totalDuration)
+        val item = base.copy(chosen = base.chosen.copy(route = route, cachedResult = result))
+        compose.setContent { SunSeatTheme(darkTheme = dark) { CandidateCard(item, false, transitRequest, {}, {}) } }
+        compose.onNodeWithText("자리 추천할 구간이 없어요", useUnmergedTree = true).assertIsDisplayed()
+        compose.onRoot().tryPerformAccessibilityChecks()
+        shot("candidates_no_outdoor_${if (dark) "dark" else "light"}")
+    }
+    @Test fun noOutdoorLight() = noOutdoorCard(false)
+    @Test fun noOutdoorDark() = noOutdoorCard(true)
+
     @Test fun sameLineReboardingWithShortWalkLight() {
         val base = list.items.first()
         val ride = base.chosen.route.legs.first().copy(estimatedStationTiming = true, transitStepIndex = 0)
