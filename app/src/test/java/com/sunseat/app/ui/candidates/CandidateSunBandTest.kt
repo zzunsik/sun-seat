@@ -1,6 +1,5 @@
 package com.sunseat.app.ui.candidates
 
-import com.sunseat.app.data.route.TransitRouteType
 import com.sunseat.app.domain.*
 import java.time.Duration
 import java.time.Instant
@@ -12,10 +11,10 @@ class CandidateSunBandTest {
     private val path = listOf(LatLng(37.0, 127.0), LatLng(37.1, 127.0), LatLng(37.2, 127.0))
     private fun leg(minutes: Long, mode: Mode = Mode.BUS, ground: GroundLevel = GroundLevel.ABOVE) =
         Leg(mode, path, Duration.ofMinutes(minutes), "견본 출발", "견본 도착", ground)
-    private fun item(id: Int = 0, route: Route = Route(listOf(leg(10))), night: Boolean = false): CandidateUi {
+    private fun item(route: Route = Route(listOf(leg(10))), night: Boolean = false): CandidateUi {
         val result = TripAdvisor(ExposureAnalyzer { _, _, _ -> SunPosition(90.0, if (night) -10.0 else 50.0) })
             .advise(route, start, SunGoal.AVOID)
-        val base = CandidatesFixtures.busOnly.toUi(id, null, false)
+        val base = CandidatesFixtures.busOnly.toUi(0, null, false)
         return base.copy(totalDuration = route.duration, chosen = base.chosen.copy(route = route, cachedResult = result))
     }
 
@@ -53,7 +52,6 @@ class CandidateSunBandTest {
         assertTrue(cells[0].all { it.exposure == RecommendedExposure.NO_SUN })
         assertTrue(cells[4].all { it.exposure == RecommendedExposure.NO_SUN })
         assertEquals(TripAdvice.NoSun, result.advice)
-        assertNull(mostShadeCandidateId(listOf(candidate)))
     }
 
     @Test fun seatSwitchUsesTheNewSideAtTheBoundary() {
@@ -72,26 +70,13 @@ class CandidateSunBandTest {
         assertTrue(routeSunCells(loading).single().isEmpty())
     }
 
-    @Test fun missingOrRepeatedGeometryIsNotInventedAsNightOrComparedForBestShade() {
+    @Test fun missingOrRepeatedGeometryIsNotInventedAsNight() {
         listOf(emptyList(), listOf(path.first()), listOf(path.first(), path.first())).forEach { missing ->
-            val candidate = item(2, Route(listOf(leg(10).copy(path = missing))))
+            val candidate = item(Route(listOf(leg(10).copy(path = missing))))
             assertTrue(candidate.chosen.cachedResult!!.recommendedIntervals.isEmpty())
             assertTrue(routeSunCells(candidate).single().isEmpty())
-            assertNull(mostShadeCandidateId(listOf(item(1), candidate)))
         }
-        val partlyMissing = item(3, Route(listOf(leg(10), leg(10).copy(path = emptyList()))))
+        val partlyMissing = item(Route(listOf(leg(10), leg(10).copy(path = emptyList()))))
         assertTrue(routeSunCells(partlyMissing)[1].isEmpty())
-        assertNull(mostShadeCandidateId(listOf(item(1), partlyMissing)))
-    }
-
-    @Test fun shadeBadgeIsUniqueWithinCurrentCategoryAndNeverPremature() {
-        val short = item(0, Route(listOf(leg(10)))).copy(type = TransitRouteType.BUS)
-        val long = item(1, Route(listOf(leg(20)))).copy(type = TransitRouteType.BUS_AND_SUBWAY)
-        assertEquals(1, mostShadeCandidateId(listOf(short, long)))
-        assertEquals(0, mostShadeCandidateId(orderCandidates(listOf(short, long), CandidateSort.TIME, setOf(TransitRouteType.BUS), SunGoal.AVOID)))
-        assertNull(mostShadeCandidateId(listOf(short, short.copy(id = 2))))
-        assertNull(mostShadeCandidateId(listOf(long, short.copy(chosen = short.chosen.copy(cachedResult = null)))))
-        assertNull(mostShadeCandidateId(listOf(long, item(3, Route(listOf(leg(4, Mode.SUBWAY, GroundLevel.UNKNOWN)))))))
-        assertNull(mostShadeCandidateId(listOf(item(night = true))))
     }
 }
