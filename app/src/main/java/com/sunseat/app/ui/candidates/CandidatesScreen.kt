@@ -92,7 +92,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import com.sunseat.app.ui.components.measureWords
 import com.sunseat.app.R
 import com.sunseat.app.ui.components.overlay
 import com.sunseat.app.domain.Mode
@@ -386,6 +389,9 @@ fun CandidatesScreen(
                 }) { JourneyBar(request, now, {}, Modifier.windowInsetsPadding(cutoutSides), onExpand = {}) }
             }
     }
+    val scopeNotice = if (request.mode == TravelMode.TRANSIT) stringResource(if (options?.sort == CandidateSort.WALK) R.string.candidates_walk_scope_sort else R.string.candidates_walk_scope) else null
+    val scopeBesideSort = !landscape && scopeNotice != null && options != null && request.departure != null &&
+        scopeFitsBesideSort(maxWidth, timeBasisText(request.departure), sortLabel(options.sort, request.goal))
     // 시트(세로) 또는 오른쪽 패널(가로, #144)의 내용. 가로 패널은 화면 높이 전체를 쓴다.
     val panel: @Composable () -> Unit = {
             if (preview && previewCandidate != null) {
@@ -410,7 +416,11 @@ fun CandidatesScreen(
                         dispatch(CandidatesEvent.CategoryChange(changed))
                     }
                     // #83: 정렬은 현재 기준이 보이는 드롭다운 하나. 기준을 바꾸면 목록을 맨 위(새 1순위)부터 보인다.
-                    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.s), horizontalArrangement = Arrangement.End) {
+                    Row(Modifier.fillMaxWidth().padding(end = Spacing.s), horizontalArrangement = Arrangement.End) {
+                        if (scopeBesideSort) {
+                            WalkScopeButton(scopeNotice)
+                            Spacer(Modifier.weight(1f))
+                        }
                         SortDropdown(options.sort, request.goal) { sort ->
                             actions.onSort(sort)
                             dispatch(CandidatesEvent.SortChange(changed = true))
@@ -422,7 +432,7 @@ fun CandidatesScreen(
                 when (state) {
                     is CandidatesState.Loading -> Loading(content, state.mode, animateLoader)
                     is CandidatesState.Options -> if (state.visible.isEmpty()) Message(content, R.drawable.ic_ms_search, stringResource(R.string.candidates_filtered_empty), null, stringResource(R.string.candidates_clear_filters) to { actions.onCategory(RouteCategory.ALL); dispatch(CandidatesEvent.CategoryChange(changed = true)) }, stringResource(R.string.candidates_edit_input) to actions.onBack)
-                        else OptionList(state.visible, state.selectedId, request, content, if (request.mode == TravelMode.TRANSIT) stringResource(if (state.sort == CandidateSort.WALK) R.string.candidates_walk_scope_sort else R.string.candidates_walk_scope) else null, actions.copy(onHighlight = {
+                        else OptionList(state.visible, state.selectedId, request, content, scopeNotice, scopeBesideSort, actions.copy(onHighlight = {
                             // 시트가 끌리는 중이면 가장 가까운 앵커(targetValue)를 들어가기 전 높이로 본다(#145).
                             if (!landscape) dispatch(CandidatesEvent.SheetTarget(sheetTarget()))
                             dispatch(CandidatesEvent.CardTap(it.id))
@@ -622,19 +632,55 @@ private fun Bar(width: Dp, height: Dp, shape: androidx.compose.ui.graphics.Shape
     Box(Modifier.width(width).height(height).clip(shape).background(SunSeatTheme.scheme.surfaceContainerHighest))
 }
 
+/** 햇빛 기준 안내(#128). */
+@Composable private fun timeBasisText(departure: java.time.LocalDateTime): String =
+    stringResource(R.string.candidates_time_basis, departure.format(DateTimeFormatter.ofPattern("M월 d일 HH:mm")))
+
+/**
+ * "구간·햇빛 안내" 버튼을 목록 맨 위 대신 정렬 버튼 왼쪽에 둘지(#344, docs/DESIGN.md 12.4).
+ * 좁은 화면·큰 글자에서는 햇빛 기준 안내([basis])가 두 줄이 되어 다음 후보의 총시간이 화면 밖으로 밀린다. 그때만 버튼 줄 하나를 아낀다.
+ * 두 버튼이 [width] 안에 한 줄로, 터치 영역 사이 간격(`Spacing.s`)을 두고 들어가지 않으면 목록에 그대로 둔다. 기기 값이 아니라 실제 글 폭으로 정한다(4.4).
+ */
 @Composable
-private fun OptionList(items: List<CandidateUi>, selectedId: Int?, request: TripRequest, content: PaddingValues, scopeNotice: String?, actions: CandidatesActions, listState: LazyListState, onVisibleEnd: (Float) -> Unit, cardFocus: (Int) -> androidx.compose.ui.focus.FocusRequester, screenReader: Boolean) {
-    val haptics = rememberSunSeatHaptics()
+private fun scopeFitsBesideSort(width: Dp, basis: String, sort: String): Boolean {
+    val measurer = rememberTextMeasurer()
+    val typography = MaterialTheme.typography
+    val scope = stringResource(R.string.candidates_scope_action)
+    return with(LocalDensity.current) {
+        val basisWidth = measurer.measureWords(basis, typography.bodySmall.ellipsizedByWords(), softWrap = false).size.width.toDp()
+        if (basisWidth <= width - Spacing.screen * 2) return@with false
+        val padding = ButtonDefaults.TextButtonContentPadding
+        val button = padding.calculateLeftPadding(LayoutDirection.Ltr) + padding.calculateRightPadding(LayoutDirection.Ltr)
+        val scopeWidth = Spacing.xs * 2 + button + Sizes.iconSmall + Spacing.s + measurer.measure(scope, typography.bodySmall, softWrap = false).size.width.toDp()
+        val sortWidth = button + measurer.measure(sort, typography.labelLarge, softWrap = false).size.width.toDp() + Spacing.xs + Sizes.iconSmall
+        // 안내 버튼의 오른쪽 여백(xs)과 이 간격(xs)을 더해 두 터치 영역 사이가 s가 된다.
+        scopeWidth + Spacing.xs + sortWidth + Spacing.s <= width
+    }
+}
+
+/** "구간·햇빛 안내": 누르면 [notice]와 막대·햇빛 시간의 범위를 대화상자로 보여 준다. */
+@Composable
+private fun WalkScopeButton(notice: String) {
     var showScope by remember { mutableStateOf(false) }
-    if (showScope && scopeNotice != null) AlertDialog(
+    if (showScope) AlertDialog(
         onDismissRequest = { showScope = false },
         title = { Text(stringResource(R.string.candidates_scope_action)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            Text(scopeNotice)
+            Text(notice)
             Text(stringResource(R.string.candidates_scope_detail))
         } },
         confirmButton = { QuietButton(onClick = { showScope = false }) { Text(stringResource(R.string.candidates_scope_close)) } },
     )
+    QuietButton(onClick = { showScope = true }, modifier = Modifier.testTag("walk_scope_notice").padding(horizontal = Spacing.xs)) {
+        Icon(painterResource(R.drawable.ic_ms_directions_walk), null, Modifier.size(Sizes.iconSmall))
+        Spacer(Modifier.width(Spacing.s))
+        Text(stringResource(R.string.candidates_scope_action), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun OptionList(items: List<CandidateUi>, selectedId: Int?, request: TripRequest, content: PaddingValues, scopeNotice: String?, scopeBesideSort: Boolean, actions: CandidatesActions, listState: LazyListState, onVisibleEnd: (Float) -> Unit, cardFocus: (Int) -> androidx.compose.ui.focus.FocusRequester, screenReader: Boolean) {
+    val haptics = rememberSunSeatHaptics()
     // #145: 목록이 화면에서 실제로 보이는 아래끝(목록 좌표)을 화면에 알린다. 선택 카드 보이기(Reveal 효과)가 쓴다.
     // 목록이 사라지면(미리보기) 이전 위치를 쓰지 않도록 모른다고 알린다.
     val currentOnVisibleEnd by rememberUpdatedState(onVisibleEnd)
@@ -643,17 +689,12 @@ private fun OptionList(items: List<CandidateUi>, selectedId: Int?, request: Trip
     LazyColumn(Modifier.fillMaxSize().testTag("candidate_list").onGloballyPositioned {
         onVisibleEnd(it.findRootCoordinates().size.height - navigationBottomPx - it.positionInRoot().y)
     }, state = listState, contentPadding = PaddingValues(top = content.calculateTopPadding(), bottom = content.calculateBottomPadding())) {
-        if (scopeNotice != null) item(key = "walk_scope") {
-            QuietButton(onClick = { showScope = true }, modifier = Modifier.testTag("walk_scope_notice").padding(horizontal = Spacing.xs)) {
-                Icon(painterResource(R.drawable.ic_ms_directions_walk), null, Modifier.size(Sizes.iconSmall))
-                Spacer(Modifier.width(Spacing.s))
-                Text(stringResource(R.string.candidates_scope_action), style = MaterialTheme.typography.bodySmall)
-            }
-        }
+        // 안내가 정렬 줄로 올라가도(#344) 항목은 빈 채로 두어 후보 카드의 순번(optionListLeadingItems)이 바뀌지 않는다.
+        if (scopeNotice != null) item(key = "walk_scope") { if (!scopeBesideSort) WalkScopeButton(scopeNotice) }
         // #134: 목록 항목은 자체 좌우 여백을 갖는다(LazyColumn은 위·아래 여백만 받는다). 안내 줄도 후보 행과 같은 화면 여백에서 시작한다.
         request.departure?.let { departure -> item(key = "time_basis") {
             // 큰 글자에서도 "30 / 일"처럼 꺾이지 않는다. docs/DESIGN.md 4.4 (#325)
-            WordText(stringResource(R.string.candidates_time_basis, departure.format(DateTimeFormatter.ofPattern("M월 d일 HH:mm"))),
+            WordText(timeBasisText(departure),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.screen),
                 style = MaterialTheme.typography.bodySmall.ellipsizedByWords(), color = SunSeatTheme.scheme.onSurfaceVariant)
         } }
