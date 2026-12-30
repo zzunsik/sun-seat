@@ -662,7 +662,8 @@ private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: Z
                     subway -> stringResource(R.string.result_leg_sit_bench, a.side.word())
                     else -> stringResource(R.string.result_leg_sit_window, a.side.word())
                 }
-                Text(advice, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface, fontWeight = FontWeight.SemiBold)
+                // "오 / 른쪽"처럼 낱말 중간에서 꺾이지 않는다. docs/DESIGN.md 4.4 (#344)
+                WordText(advice, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold).bodyByWords(), color = scheme.onSurface)
                 SeatDetails(leg, a, mode, departure, zone)
                 val got = leg.followedSun ?: leg.sun(a.side)
                 if (got.isZero) ExposurePill(Exposure.Shade, stringResource(R.string.result_leg_shade))

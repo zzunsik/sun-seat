@@ -1,6 +1,9 @@
 package com.sunseat.app.ui.candidates
 
 import android.app.Application
+import android.view.View
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.BottomSheetScaffoldState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetValue
@@ -9,16 +12,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.sunseat.app.domain.ExposureAnalyzer
 import com.sunseat.app.domain.GroundLevel
 import com.sunseat.app.domain.Leg
@@ -73,8 +85,11 @@ class CandidateTextWrapTest(private val wordJoiner: Boolean) {
 
     private var scale by mutableFloatStateOf(1.5f)
 
+    private lateinit var view: View
+
     private fun content(content: @Composable () -> Unit) {
         compose.setContent {
+            view = LocalView.current
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale), LocalMapRenderer provides MapRenderer.PREVIEW) {
                 SunSeatTheme { content() }
             }
@@ -199,6 +214,31 @@ class CandidateTextWrapTest(private val wordJoiner: Boolean) {
 
     // --- 목록 높이 목표(DESIGN 9.1의 4번) ---
 
+    /** 상태 표시줄과 제스처 내비게이션 바의 높이(dp). 실제 앱처럼 목록이 이만큼 좁아진다(#344). */
+    private val statusBar = 24
+    private val navigationBar = 24
+
+    /** 완전히 펼친 목록에 시스템 바 여백을 주고, 여백이 화면까지 실제로 왔는지 본다. */
+    private fun applySystemBars() {
+        val toPx = { dp: Int -> with(compose.density) { dp.dp.roundToPx() } }
+        compose.runOnIdle {
+            val insets = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, toPx(statusBar), 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, toPx(navigationBar)))
+                .setVisible(WindowInsetsCompat.Type.statusBars(), true)
+                .setVisible(WindowInsetsCompat.Type.navigationBars(), true)
+                .build()
+            ViewCompat.dispatchApplyWindowInsets(view, insets)
+        }
+        compose.mainClock.advanceTimeBy(5000)
+        compose.waitForIdle()
+        val screen = compose.onRoot().getUnclippedBoundsInRoot()
+        val journey = compose.onNodeWithTag("candidates_journey_bar").getUnclippedBoundsInRoot()
+        val list = compose.onNodeWithTag("candidate_list").getUnclippedBoundsInRoot()
+        assertTrue("status bar inset reaches the journey bar $journey", journey.top >= statusBar.dp)
+        assertEquals("navigation bar inset ends the list", (screen.bottom - navigationBar.dp).value, list.bottom.value, 0.5f)
+    }
+
     /** 320dp·1.5배에서 첫 후보 전체와 다음 후보의 총시간이 화면 안에 있다. */
     @Test @Config(qualifiers = "w320dp-h640dp-xxhdpi")
     fun oneCandidateAndNextTotalTimeStayVisible() = assertOneCandidateAndNextTotalTime(departure = null)
@@ -210,6 +250,7 @@ class CandidateTextWrapTest(private val wordJoiner: Boolean) {
 
     private fun assertOneCandidateAndNextTotalTime(departure: LocalDateTime?) {
         showList(CandidatesFixtures.transitRequest.copy(departure = departure), items())
+        applySystemBars()
         val screen = compose.onRoot().getUnclippedBoundsInRoot()
         val list = compose.onNodeWithTag("candidate_list").getUnclippedBoundsInRoot()
         val first = compose.onNodeWithTag("candidate_0").getUnclippedBoundsInRoot()
@@ -217,9 +258,88 @@ class CandidateTextWrapTest(private val wordJoiner: Boolean) {
         assertTrue("first candidate $first below the list top $list", first.top >= list.top)
         assertTrue("first candidate $first above the next total time $next", first.bottom <= next.top)
         assertTrue("next total time $next inside the screen $screen", next.bottom <= screen.bottom)
+        assertTrue("next total time $next above the navigation bar", next.bottom <= screen.bottom - navigationBar.dp)
         if (departure != null) {
             val notice = compose.onNodeWithText("경로는 지금 기준 · 햇빛은 12월 30일 10:33 기준", useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue("notice $notice between the list top $list and the first candidate $first", notice.top >= list.top && notice.bottom <= first.top)
         }
+    }
+
+    /** 390dp·1.0배에서는 시스템 바가 있고 출발 시각을 골라도 후보 두 개의 총시간·막대·탑승 요약이 보인다. */
+    @Test @Config(qualifiers = "w390dp-h844dp-xxhdpi")
+    fun twoCandidatesStayVisibleAtDefaultText() {
+        scale = 1f
+        showList(CandidatesFixtures.transitRequest.copy(departure = LocalDateTime.of(2026, 12, 30, 10, 33)), items())
+        applySystemBars()
+        val visibleEnd = compose.onRoot().getUnclippedBoundsInRoot().bottom - navigationBar.dp
+        for (tag in listOf("candidate_time", "route_bar", "candidate_boarding").flatMap { listOf("${it}_0", "${it}_1") }) {
+            val bounds = compose.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue("$tag $bounds above the navigation bar $visibleEnd", bounds.bottom <= visibleEnd)
+        }
+        // 햇빛 기준 안내가 한 줄이면 안내 버튼은 목록 맨 위 그대로다(#344).
+        assertScopeInList()
+    }
+
+    // --- 정렬 줄로 올린 "구간·햇빛 안내"(#344) ---
+
+    private fun bounds(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+    private fun assertScopeInList() = assertTrue("scope notice ${bounds("walk_scope_notice")} is in the list", bounds("walk_scope_notice").top >= bounds("candidate_list").top)
+
+    /** 햇빛 기준 안내가 두 줄이면 정렬 버튼 왼쪽에 둔다. 터치 48dp와 사이 8dp를 지키고 글자는 한 줄이며, 누르면 안내가 열린다. */
+    @Test @Config(qualifiers = "w320dp-h640dp-xxhdpi")
+    fun scopeNoticeSharesTheSortRowWithDeparture() {
+        showList(CandidatesFixtures.transitRequest.copy(departure = LocalDateTime.of(2026, 12, 30, 10, 33)), items())
+        applySystemBars()
+        val sort = bounds("candidates_sort")
+        val button = bounds("walk_scope_notice")
+        assertEquals("same row", sort.top.value, button.top.value, 0.5f)
+        assertTrue("above the list", button.bottom <= bounds("candidate_list").top)
+        assertTrue("touch height $button $sort", button.bottom - button.top >= 47.9.dp && sort.bottom - sort.top >= 47.9.dp)
+        // 잰 영역은 버튼 바깥 여백을 뺀 터치 영역이다.
+        assertTrue("touch gap $button $sort", sort.left - button.right >= 7.9.dp)
+        for (text in listOf("구간·햇빛 안내", "추천순")) assertEquals("$text on one line", 1, compose.onNodeWithText(text, useUnmergedTree = true).wordLayout(text).lineCount)
+        compose.onNodeWithTag("walk_scope_notice").performTouchInput { click() }
+        compose.waitForIdle()
+        compose.onNodeWithText("닫기").assertIsDisplayed()
+    }
+
+    /** 폭을 1dp씩 넓혀, 두 버튼이 한 줄에 놓이기 시작하는 가장 빠듯한 폭에서도 터치 영역 사이가 8dp인지 본다. */
+    @Test fun touchGapHoldsAtTheNarrowestSharedRow() {
+        var width by mutableIntStateOf(320)
+        content {
+            Box(Modifier.width(width.dp)) {
+                CandidatesScreen(CandidatesFixtures.transitRequest.copy(departure = LocalDateTime.of(2026, 12, 30, 10, 33)),
+                    CandidatesState.Options(items(), sort = CandidateSort.SUN), CandidatesActions(), animateLoader = false)
+            }
+        }
+        val gaps = (320..360).mapNotNull {
+            width = it
+            compose.waitForIdle()
+            val sort = bounds("candidates_sort")
+            val button = bounds("walk_scope_notice")
+            if (button.bottom <= bounds("candidate_list").top) (sort.left - button.right).value else null
+        }
+        assertTrue("the buttons share the row at some width", gaps.isNotEmpty())
+        assertEquals("touch gap at the narrowest shared row, all gaps $gaps", 8f, gaps.first(), 0.99f)
+        assertTrue("touch gaps $gaps", gaps.all { it >= 7.9f })
+    }
+
+    /** 정렬 이름이 길어 한 줄에 함께 들어가지 않으면 겹치거나 꺾지 않고 목록에 둔다. */
+    @Test @Config(qualifiers = "w320dp-h640dp-xxhdpi")
+    fun scopeNoticeStaysInTheListWhenTheSortNameIsLong() {
+        content {
+            CandidatesScreen(CandidatesFixtures.transitRequest.copy(departure = LocalDateTime.of(2026, 12, 30, 10, 33)),
+                CandidatesState.Options(items(), sort = CandidateSort.SUN), CandidatesActions(), animateLoader = false)
+        }
+        assertScopeInList()
+        assertEquals("sort name on one line", 1, compose.onNodeWithText("햇빛 적은 순", useUnmergedTree = true).wordLayout("햇빛 적은 순").lineCount)
+    }
+
+    /** "지금 출발"은 햇빛 기준 안내가 없으므로 배치가 그대로다. */
+    @Test @Config(qualifiers = "w320dp-h640dp-xxhdpi")
+    fun scopeNoticeStaysInTheListWithoutDeparture() {
+        showList(CandidatesFixtures.transitRequest, items())
+        assertScopeInList()
     }
 }
