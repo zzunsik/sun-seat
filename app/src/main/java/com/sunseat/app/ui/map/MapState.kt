@@ -177,6 +177,17 @@ internal class MapFitPolicy {
      */
     private var requested: CameraPosition? = null
 
+    /**
+     * #353: 이 정책이 요청한 카메라에 지도가 도착했고, 맞춤에 쓴 배율이 지금 잰 배율([measured])과 같은가. 카카오 지도는 `moveCamera` 뒤에도 한동안
+     * 앞 카메라로 투영하므로, [mode]가 이미 `Fitted`여도 그때 잰 화면 위치는 맞춤 전 값이다. 사용자가 옮긴 지도처럼 기다릴 이동이 없으면 참이다.
+     */
+    fun settled(current: CameraPosition?, measured: MapScale?): Boolean {
+        val target = requested ?: return true
+        if (current == null || measured == null || !current.arrivedAt(target, measured)) return false
+        val fitted = fitBasis?.scale ?: return true
+        return kotlin.math.abs(measured.worldPxAtZero / fitted.worldPxAtZero - 1) <= FitBasis.SCALE_TOLERANCE
+    }
+
     /** [state]의 변화로 생긴 요청. 따라가기·가운데 요청을 맞춤 요청보다 먼저 둔다(따라가는 동안 맞춤은 하지 않는다). */
     fun requests(state: MapState): List<CameraRequest> {
         val out = mutableListOf<CameraRequest>()
