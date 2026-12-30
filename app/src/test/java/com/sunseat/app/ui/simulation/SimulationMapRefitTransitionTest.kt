@@ -40,7 +40,7 @@ class SimulationMapRefitTransitionTest {
     ))
     private val request = TripRequest(NamedPlace("숲 입구", a), NamedPlace("공원", d), TravelMode.TRANSIT, null, SunGoal.AVOID)
 
-    @Test fun pausedSimulationMapKeepsTheVehicleVisibleAfterFontScaleChange() = transition(RefitTransitionHarness.FONT_STEPS, minChecked = 2)
+    @Test fun pausedSimulationMapKeepsTheVehicleVisibleAfterFontScaleChange() = transition(RefitTransitionHarness.FONT_STEPS, minChecked = 3)
     @Test fun pausedSimulationMapKeepsTheVehicleVisibleAfterRotation() = transition(RefitTransitionHarness.ROTATION_STEPS, minChecked = 3)
 
     private fun transition(steps: List<RefitTransitionHarness.Step>, minChecked: Int) {
@@ -60,7 +60,7 @@ class SimulationMapRefitTransitionTest {
             assertTrue("$step: the screen turns refitting on (#255)", config[MapRefitOnMeasureKey])
             val vehicle = config[MapMarkBoxesKey].filter { it.first == "VEHICLE" }.map { it.second }
             assertEquals("$step: vehicle drawn", 1, vehicle.size)
-            // 390dp·2배 글자에서는 정보 카드가 지도 띠를 거의 다 덮어 차량 표식 높이만큼도 남지 않는다(배치 문제, 다시 맞춤과 무관). 그 단계는 건너뛴다.
+            // 보이는 영역이 차량 표식보다 낮은 단계는 다시 맞춤으로 풀 수 없어 건너뛴다. 390dp·2배 글자에서는 정보 카드가 지도 밖으로 옮겨져(#352) 건너뛰지 않는다.
             if (area.bottom - area.top >= vehicle.first().let { it.bottom - it.top }) {
                 assertTrue("$step: vehicle ${vehicle.first()} inside the visible map $area", area.contains(vehicle.first()))
                 checked++
