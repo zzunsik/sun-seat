@@ -35,6 +35,7 @@ import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
 import com.sunseat.app.ui.theme.TransitLineColors
+import com.sunseat.app.ui.theme.headingByWords
 import com.sunseat.app.ui.icons.SunSeatIcons
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -155,7 +156,7 @@ fun SimulationScreen(
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Spacing.s), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = actions.back) { Icon(painterResource(R.drawable.ic_ms_arrow_back), stringResource(R.string.common_back)) }
-                Text(stringResource(R.string.simulation_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                WordText(stringResource(R.string.simulation_title), MaterialTheme.typography.titleLarge.headingByWords(), Modifier.weight(1f))
                 if (!SunSeatTheme.reduceMotion) Text(stringResource(R.string.simulation_speed_hint, state.speed), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
             SimulationPanes(landscape, modifier = Modifier.fillMaxWidth().weight(1f),

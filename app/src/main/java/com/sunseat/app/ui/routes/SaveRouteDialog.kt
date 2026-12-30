@@ -23,6 +23,7 @@ import com.sunseat.app.data.routes.SavedRouteLimitException
 import com.sunseat.app.data.routes.SavedRoutesRepository
 import com.sunseat.app.domain.SunGoal
 import com.sunseat.app.domain.TripRequest
+import com.sunseat.app.ui.components.DialogBody
 import com.sunseat.app.ui.components.QuietButton
 import com.sunseat.app.ui.components.WordText
 import com.sunseat.app.ui.theme.bodyByWords
@@ -92,9 +93,9 @@ private fun SaveRouteNotice(notice: SaveNotice, name: String, onDismiss: () -> U
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("saved_route_notice"),
-        // 제목과 본문은 어절 사이에서만 줄을 바꾼다(DESIGN 4.4, #346).
+        // 제목과 본문은 어절 사이에서만 줄을 바꾸고, 대화상자 높이를 넘으면 본문만 스크롤한다(DESIGN 4.4, #346, #349).
         title = { WordText(stringResource(title), style = LocalTextStyle.current.headingByWords()) },
-        text = { WordText(body, style = MaterialTheme.typography.bodyMedium.bodyByWords()) },
+        text = { DialogBody("saved_route_notice_body") { WordText(body, style = MaterialTheme.typography.bodyMedium.bodyByWords()) } },
         confirmButton = { QuietButton(onClick = onDismiss) { Text(stringResource(R.string.common_ok)) } },
     )
 }

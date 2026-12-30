@@ -2,10 +2,7 @@ package com.sunseat.app.ui.update
 
 import androidx.annotation.ArrayRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,6 +16,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.sunseat.app.R
+import com.sunseat.app.ui.components.DialogBody
 import com.sunseat.app.ui.components.WordText
 import com.sunseat.app.ui.components.PrimaryButton
 import com.sunseat.app.ui.theme.Spacing
@@ -72,7 +70,7 @@ fun WhatsNewDialog(version: String, onDismiss: () -> Unit) {
 @Composable
 internal fun WhatsNewItems(items: List<String>) {
     val style = MaterialTheme.typography.bodyMedium.normalByWords()
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+    DialogBody("whats_new_body", verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
         items.forEach { item ->
             Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 WordText("•", style = style, color = SunSeatTheme.scheme.onSurfaceVariant, modifier = Modifier.clearAndSetSemantics {})
