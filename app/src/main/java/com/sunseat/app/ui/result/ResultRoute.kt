@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,8 +64,8 @@ fun ResultRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // #273: 지금 키가 화면에 반영된 뒤 앞 키(바꾸기 전 출발 시각)의 결과 ViewModel을 정리한다.
-    val key = resultKey(request, chosen, calculationRevision)
-    SideEffect { resultSlot.keepOnly(key) }
+    val resultKey = resultKey(request, chosen, calculationRevision)
+    SideEffect { resultSlot.keepOnly(resultKey) }
     val context = LocalContext.current
     // #222: 지금 보는 여정(햇빛 목적은 결과에서 바꾼 값)을 저장한다. 기본 이름은 "출발 → 도착".
     val savedRoutes by graph.savedRoutes.routes.collectAsStateWithLifecycle()
@@ -77,22 +78,25 @@ fun ResultRoute(
     var sharing by remember { mutableStateOf<ShareSnapshot?>(null) }
     val chooserTitle = stringResource(R.string.result_share_chooser)
     Box(modifier) {
-        ResultScreen(
-            now = java.time.LocalDateTime.now(graph.clock),
-            request = request,
-            state = state,
-            routeSaved = if (saveRoute.draft == null) null else saveRoute.saved != null,
-            actions = ResultActions(
-                onSettings = onSettings,
-                onSimulation = { state.result?.let(onSimulation) },
-                onSchedule = { value -> onSchedule(value, state.goal) },
-                onBack = onBack,
-                onRestart = onRestart,
-                onShare = { if (sharing == null) sharing = ShareSnapshot.of(request, state) },
-                setGoal = viewModel::setGoal,
-                onSaveRoute = saveRoute.onClick,
-            ),
-        )
+        // #347: 저장된 화면 상태(스크롤 위치, 이미 나타났는지)는 이 결과 항목의 것만 되살린다.
+        key(resultSlot.id) {
+            ResultScreen(
+                now = java.time.LocalDateTime.now(graph.clock),
+                request = request,
+                state = state,
+                routeSaved = if (saveRoute.draft == null) null else saveRoute.saved != null,
+                actions = ResultActions(
+                    onSettings = onSettings,
+                    onSimulation = { state.result?.let(onSimulation) },
+                    onSchedule = { value -> onSchedule(value, state.goal) },
+                    onBack = onBack,
+                    onRestart = onRestart,
+                    onShare = { if (sharing == null) sharing = ShareSnapshot.of(request, state) },
+                    setGoal = viewModel::setGoal,
+                    onSaveRoute = saveRoute.onClick,
+                ),
+            )
+        }
         sharing?.let { snapshot ->
             ShareHost(snapshot, ZoneId.systemDefault()) { text, image ->
                 scope.launch {
@@ -118,6 +122,11 @@ private fun resultKey(request: TripRequest, chosen: ChosenRoute, calculationRevi
  * 이 자리는 내비게이션 항목의 ViewModelStore에 있어 화면 회전·재구성에는 그대로 남고, 결과 화면을 떠나면 함께 정리된다.
  */
 class ResultSlot : ViewModel() {
+    /**
+     * 이 결과 항목의 이름(#347). 회전·글자 크기 변경에는 그대로이고 앱 프로세스가 다시 만들어지면 달라진다.
+     * 프로세스가 다시 만들어진 뒤 같은 여정을 새로 열면 앞 프로세스에서 저장한 스크롤 위치가 되살아나지 않는다.
+     */
+    val id: String = java.util.UUID.randomUUID().toString()
     private val stores = LinkedHashMap<String, ViewModelStore>()
 
     /** [key]의 ViewModel을 담을 주인. 다른 키의 ViewModel은 [keepOnly]가 부를 때까지 그대로 둔다. */

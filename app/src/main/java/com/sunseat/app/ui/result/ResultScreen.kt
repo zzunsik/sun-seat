@@ -26,6 +26,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -36,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -222,7 +226,9 @@ fun ResultScreen(
                 if (result == null) {
                     Loading(insets.calculateTopPadding(), animateIn)
                 } else {
-                    ResultContent(request, result, actions, animateIn, zone, topPadding, bottomPadding, routeSaved, state.weather, showNames, actionsInBody)
+                    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberBringBetween(topPadding, bottomPadding)) {
+                        ResultContent(request, result, actions, animateIn, zone, topPadding, bottomPadding, routeSaved, state.weather, showNames, actionsInBody)
+                    }
                 }
             }.map { it.measure(constraints) }
             val width = constraints.maxWidth
@@ -241,6 +247,25 @@ private enum class ResultScreenSlot { Top, ActionsWidth, Bottom, Body }
 
 /** 테스트가 결과 본문의 위·아래 여백(캡슐 측정값에서 구한 값)을 읽는 의미 속성(낭독에는 쓰이지 않는다, #283). */
 val ResultBodyPaddingKey = androidx.compose.ui.semantics.SemanticsPropertyKey<Pair<Dp, Dp>>("ResultBodyPadding")
+
+/**
+ * 키보드 포커스가 옮겨 갈 때 본문을 스크롤하는 거리(#347). 본문은 위 캡슐과 시스템 바(또는 아래 캡슐) 밑까지 이어지므로,
+ * 화면 전체가 아니라 [top]과 [bottom] 여백을 뺀 영역에 포커스를 받은 요소를 들인다. 거리 계산은 기기 기본값에 맡긴다.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun rememberBringBetween(top: Dp, bottom: Dp): BringIntoViewSpec {
+    val platform = LocalBringIntoViewSpec.current
+    val density = LocalDensity.current
+    return remember(platform, density, top, bottom) {
+        val before = with(density) { top.toPx() }
+        val after = with(density) { bottom.toPx() }
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+                platform.calculateScrollDistance(offset - before, size, containerSize - before - after)
+        }
+    }
+}
 
 @Composable
 private fun RestartButton(onClick: () -> Unit, modifier: Modifier = Modifier, label: @Composable (Int) -> Unit = { ActionLabel(it) }) {
@@ -357,9 +382,12 @@ private fun ResultContent(
 ) {
     val scheme = SunSeatTheme.scheme
     val reduce = SunSeatTheme.reduceMotion || !animateIn
-    var shown by remember { mutableStateOf(reduce) }
-    val shadeMin = remember { Animatable(if (reduce) result.shadeIfFollowed.toMinutes().toFloat() else 0f) }
-    val sunMin = remember { Animatable(if (reduce) result.sunIfFollowed.toMinutes().toFloat() else 0f) }
+    // #347: 이미 나타난 결과는 화면이 다시 만들어져도(회전·글자 크기 변경) 다시 움직이지 않는다. 카드가 없는 첫 배치에서는
+    // 본문이 짧아 복원한 스크롤 위치가 0으로 잘린다. 새 결과를 불러오면 이 구성이 새로 시작하므로 움직임이 있다.
+    var shown by rememberSaveable { mutableStateOf(reduce) }
+    val settled = remember { shown }
+    val shadeMin = remember { Animatable(if (settled) result.shadeIfFollowed.toMinutes().toFloat() else 0f) }
+    val sunMin = remember { Animatable(if (settled) result.sunIfFollowed.toMinutes().toFloat() else 0f) }
     LaunchedEffect(result.shadeIfFollowed, result.sunIfFollowed) {
         shown = true
         val shadeTarget = result.shadeIfFollowed.toMinutes().toFloat()
@@ -525,7 +553,7 @@ private fun ResultContent(
                         selectedRight = if (sit?.side == Side.RIGHT) 1f else 0f,
                         showSelection = sit != null,
                         gaps = result.walkSpans.map { SunSpan(it.start, it.end) },
-                        animateIn = !reduce,
+                        animateIn = !settled,
                     )
                 }
             }

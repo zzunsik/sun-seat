@@ -3,7 +3,9 @@ package com.sunseat.app.ui.result
 import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +32,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -54,9 +57,11 @@ import com.sunseat.app.domain.TripResult
 import com.sunseat.app.ui.components.OverlayKey
 import com.sunseat.app.ui.map.LocalMapRenderer
 import com.sunseat.app.ui.map.MapRenderer
+import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.SunSeatTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -96,19 +101,26 @@ class ResultActionsPlacementTest {
     private var shownResult by mutableStateOf<TripResult?>(null)
     private lateinit var focusManager: FocusManager
     private var keyboard = false
+    /** 옆 시스템 바·카메라 구멍(왼쪽, 오른쪽 px). */
+    private var sideInsets = 0 to 0
+    private lateinit var restoration: StateRestorationTester
+    /** 화면이 없어진 뒤 다시 만들어지기 전에 바뀌는 것(회전한 크기, 글자 크기, 아직 없는 결과). */
+    private var whileRecreating: () -> Unit = {}
     private var restarts = 0
     private var shares = 0
 
     private fun advise(route: Route = ResultFixtures.transitRoute, altitude: Double = 30.0): TripResult =
         ResultFixtures.advisor(90.0, altitude).advise(route, ResultFixtures.departure, SunGoal.AVOID)
 
-    private fun render(scale: Float, result: TripResult? = advise(), size: DpSize? = null, settle: Boolean = true) {
+    private fun render(scale: Float, result: TripResult? = advise(), size: DpSize? = null, settle: Boolean = true, animateIn: Boolean = false) {
         com.airbnb.lottie.LottieCompositionFactory.fromRawResSync(org.robolectric.RuntimeEnvironment.getApplication(), com.sunseat.app.R.raw.sun_loading)
         fontScale = scale
         frame = size
         shownResult = result
         lateinit var view: android.view.View
-        compose.setContent {
+        restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            DisposableEffect(Unit) { onDispose { whileRecreating() } }
             view = LocalView.current
             focusManager = LocalFocusManager.current
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale), LocalMapRenderer provides MapRenderer.PREVIEW,
@@ -116,7 +128,7 @@ class ResultActionsPlacementTest {
                 SunSeatTheme {
                     Box(Modifier.testTag(FRAME).let { m -> frame?.let { m.requiredSize(it) } ?: m }, contentAlignment = Alignment.TopStart) {
                         ResultScreen(ResultFixtures.transitRequest, ResultUiState(SunGoal.AVOID, ResultFixtures.departure, shownResult),
-                            ResultActions(onRestart = { restarts++ }, onShare = { shares++ }), animateIn = false, zone = ResultFixtures.zone)
+                            ResultActions(onRestart = { restarts++ }, onShare = { shares++ }), animateIn = animateIn, zone = ResultFixtures.zone)
                     }
                 }
             }
@@ -125,7 +137,7 @@ class ResultActionsPlacementTest {
         compose.runOnIdle {
             ViewCompat.dispatchApplyWindowInsets(view, WindowInsetsCompat.Builder()
                 .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, STATUS_BAR, 0, 0))
-                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, NAVIGATION_BAR))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(sideInsets.first, 0, sideInsets.second, NAVIGATION_BAR))
                 .setVisible(WindowInsetsCompat.Type.statusBars(), true)
                 .setVisible(WindowInsetsCompat.Type.navigationBars(), true)
                 .build())
@@ -357,5 +369,190 @@ class ResultActionsPlacementTest {
         assertEquals(listOf(RESTART, SHARE), body.takeLast(2).map { it.config.getOrNull(SemanticsProperties.TestTag) })
         val restartTop = fullBounds(RESTART).top
         for (node in body.dropLast(2)) assertTrue("${node.config.getOrNull(SemanticsProperties.Text)} is above the actions", node.positionInRoot.y + node.size.height <= restartTop)
+    }
+
+    /** 떠 있는 위 캡슐의 아래끝. */
+    private fun journeyBottom() = compose.onNode(SemanticsMatcher.expectValue(OverlayKey, "result_journey_capsule"), useUnmergedTree = true)
+        .fetchSemanticsNode().boundsInRoot.bottom
+
+    /** 떠 있는 아래 캡슐의 위끝. 없으면 내비게이션 바의 위끝. */
+    private fun visibleBottom() = capsules().fetchSemanticsNodes().singleOrNull()?.boundsInRoot?.top ?: (bounds(FRAME).bottom - NAVIGATION_BAR)
+
+    /** 포커스를 [direction]으로 끝까지 옮기며, 본문에서 포커스를 받은 요소의 이름과 잘리지 않은 상자를 모은다. */
+    private fun focusThroughBody(direction: FocusDirection): List<Pair<String, Rect>> = buildList {
+        repeat(30) {
+            compose.runOnIdle { focusManager.moveFocus(direction) }
+            settle()
+            val node = compose.onAllNodes(isFocused()).fetchSemanticsNodes().singleOrNull() ?: return@repeat
+            if (generateSequence(node.parent) { it.parent }.none { it.config.getOrNull(ResultBodyPaddingKey) != null }) return@repeat
+            val name = node.config.getOrNull(SemanticsProperties.TestTag) ?: node.config.getOrNull(SemanticsProperties.Text).toString()
+            add(name to Rect(node.positionInRoot, androidx.compose.ui.geometry.Size(node.size.width.toFloat(), node.size.height.toFloat())))
+        }
+    }
+
+    private fun assertFocusStaysVisible(direction: FocusDirection): List<String> {
+        val focused = focusThroughBody(direction)
+        val top = journeyBottom()
+        val bottom = visibleBottom()
+        for ((name, box) in focused) assertTrue("focused $name $box is between $top and $bottom going $direction", box.top >= top && box.bottom <= bottom)
+        return focused.map { it.first }
+    }
+
+    // 키보드 포커스로 스크롤해도 포커스를 받은 요소는 시스템 바와 위 캡슐 사이에 온전히 보인다.
+    @Test fun keyboardFocusIsNotHiddenBehindTheSystemBarOrTheJourneyCapsule() {
+        keyboard = true
+        render(1.5f)
+        assertInBody()
+        val down = assertFocusStaysVisible(FocusDirection.Next)
+        assertTrue("both actions get focus: $down", RESTART in down && SHARE in down)
+        // 끝에서 거꾸로 올라간다.
+        compose.onNode(body).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        settle()
+        val up = assertFocusStaysVisible(FocusDirection.Previous)
+        assertTrue("both actions get focus on the way up: $up", SHARE to RESTART in up.zipWithNext())
+        assertTrue("focus goes back through the whole body: $down, $up", up.containsAll(down))
+    }
+
+    // 캡슐이 떠 있는 화면에서도 본문에서 포커스를 받은 요소는 두 캡슐 사이에 보인다.
+    @Config(qualifiers = "w411dp-h500dp-xxhdpi")
+    @Test fun keyboardFocusIsNotHiddenBehindTheFloatingCapsules() {
+        keyboard = true
+        render(1.5f)
+        assertInCapsule()
+        assertTrue(assertFocusStaysVisible(FocusDirection.Next).isNotEmpty())
+        assertTrue(assertFocusStaysVisible(FocusDirection.Previous).isNotEmpty())
+    }
+
+    /** 화면이 다시 만들어진다(회전·글자 크기 변경). [change]는 앞 화면이 없어진 뒤에 바뀐다. */
+    private fun recreate(change: () -> Unit) {
+        var disposed = false
+        whileRecreating = { disposed = true; change() }
+        restoration.emulateSavedInstanceStateRestore()
+        whileRecreating = {}
+        assertTrue("the first screen is gone", disposed)
+    }
+
+    private fun scrollTo(value: Float) {
+        compose.onNode(body).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, value - scroll().value()) }
+        settle()
+        assertEquals("scrolled before the change", value, scroll().value(), 1f)
+    }
+
+    // 나타나는 움직임이 있는 실제 설정에서 화면이 다시 만들어져도 보던 위치가 남는다.
+    @Config(qualifiers = "w900dp-h900dp-xxhdpi")
+    @Test fun recreatedScreenKeepsTheScrollPosition() {
+        val portrait = DpSize(320.dp, 800.dp)
+        render(1.5f, size = portrait, animateIn = true)
+        val start = 900f
+        fun check(what: String, change: () -> Unit) {
+            scrollTo(start)
+            recreate(change)
+            settle()
+            scroll().let { assertEquals("$what keeps the scroll position", minOf(start, it.maxValue()), it.value(), 1f) }
+            assertOneOfEach()
+        }
+        check("rotating to landscape") { frame = DpSize(800.dp, 320.dp) }
+        check("rotating back") { frame = portrait }
+        check("larger text") { fontScale = 2f }
+        check("smaller text") { fontScale = 1.3f }
+    }
+
+    private val shadeNumber get() = compose.onNodeWithTag("result_shade_tile").fetchSemanticsNode().config[SemanticsProperties.Text].first().text
+
+    /** 그늘 숫자 타일이 끝내 보이는 값. */
+    private val shadeTarget = "${advise().shadeIfFollowed.toMinutes()}분"
+
+    /** 결과가 나타나는 움직임이 있다: 처음에는 숫자가 작고, 다 움직이면 결과 값이 된다. */
+    private fun assertAppearsWithMotion() {
+        compose.mainClock.advanceTimeBy(100)
+        val early = shadeNumber
+        settle()
+        assertEquals("the number ends at the result", shadeTarget, shadeNumber)
+        assertNotEquals("the number counts up", shadeTarget, early)
+    }
+
+    /** 바뀐 상태를 알리고 두 프레임만 넘긴다. */
+    private fun nextFrames() {
+        compose.waitForIdle()
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+    }
+
+    // 처음 열 때와 새 결과를 받았을 때는 움직임이 있고, 다시 만들어질 때는 첫 프레임부터 끝난 모습이다.
+    @Test fun onlyANewResultAppearsWithMotion() {
+        compose.mainClock.autoAdvance = false
+        render(1.5f, settle = false, animateIn = true)
+        assertAppearsWithMotion()
+
+        // 앞 화면이 없어지는 순간 시계를 멈춰, 다시 만든 화면의 첫 프레임부터 직접 넘긴다.
+        compose.mainClock.autoAdvance = true
+        recreate { compose.mainClock.autoAdvance = false }
+        nextFrames()
+        assertEquals("recreated screen starts settled", shadeTarget, shadeNumber)
+        val first = fullBounds(SHARE)
+        settle()
+        assertEquals("nothing moves after the recreation", first, fullBounds(SHARE))
+
+        // 출발 시각 변경: 앞 결과가 사라지고 새 결과가 온다. 맨 위에서 다시 나타난다.
+        scrollTo(900f)
+        shownResult = null
+        nextFrames()
+        compose.onAllNodes(body).assertCountEquals(0)
+        shownResult = advise()
+        nextFrames()
+        assertAppearsWithMotion()
+        assertEquals("a new result starts at the top", 0f, scroll().value(), 0f)
+    }
+
+    // 다시 만들어졌을 때 결과가 아직 없어 불러오는 화면이 먼저 나와도, 결과가 오면 보던 위치로 돌아간다.
+    @Test fun recreatedScreenKeepsTheScrollPositionWhenTheResultLoadsAgain() {
+        render(1.5f, animateIn = true)
+        scrollTo(900f)
+        recreate { shownResult = null }
+        settle()
+        compose.onAllNodes(body).assertCountEquals(0)
+        shownResult = advise()
+        settle()
+        assertEquals("scroll position after loading again", 900f, scroll().value(), 1f)
+    }
+
+    /**
+     * 두 버튼이 반 폭씩 한 줄로 들어가는 가장 좁은 화면 폭(px)을 화면에 그려진 글자 폭에서 따로 구한다:
+     * 글자 + 아이콘 + 사이 + 버튼 안쪽 여백이 두 번, 캡슐 안 여백 세 번, 캡슐 바깥 여백 두 번, 옆 인셋.
+     */
+    private fun narrowestCapsuleScreen(): Int = with(compose.density) {
+        fun label(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().size.width
+        fun padding(values: androidx.compose.foundation.layout.PaddingValues) =
+            values.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr).roundToPx() + values.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr).roundToPx()
+        val icon = Sizes.iconMedium.roundToPx() + Spacing.s.roundToPx()
+        val button = icon + maxOf(label("다시 찾기") + padding(ButtonDefaults.TextButtonContentPadding), label("공유하기") + padding(ButtonDefaults.ContentPadding))
+        2 * button + 3 * Spacing.s.roundToPx() + 2 * Spacing.m.roundToPx() + sideInsets.first + sideInsets.second
+    }
+
+    /** 경계 폭에서는 캡슐, 1px 좁으면 본문이다. */
+    private fun assertSwitchesExactlyWhenThePairFits() {
+        render(1f, size = DpSize(320.dp, 640.dp))
+        for (scale in listOf(1f, 1.5f, 2f)) {
+            fontScale = scale
+            settle()
+            val fits = narrowestCapsuleScreen()
+            fun widthOf(px: Int) = with(compose.density) { DpSize(px.toDp(), 640.dp) }
+            frame = widthOf(fits - 1)
+            settle()
+            assertEquals("${scale}x at ${fits - 1}px, 1px too narrow", 0, capsules().fetchSemanticsNodes().size)
+            assertInBody()
+            frame = widthOf(fits)
+            settle()
+            assertEquals("${scale}x at ${fits}px, just wide enough", 1, capsules().fetchSemanticsNodes().size)
+            assertInCapsule()
+        }
+    }
+
+    @Config(qualifiers = "w900dp-h844dp-xxhdpi")
+    @Test fun placementCountsTheSpaceAroundTheCapsule() = assertSwitchesExactlyWhenThePairFits()
+
+    @Config(qualifiers = "w900dp-h844dp-xxhdpi")
+    @Test fun placementCountsTheSideInsets() {
+        sideInsets = 90 to 144
+        assertSwitchesExactlyWhenThePairFits()
     }
 }
