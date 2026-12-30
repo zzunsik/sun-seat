@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
@@ -44,13 +45,14 @@ fun Modifier.overlay(name: String, onPlaced: (top: Dp, bottom: Dp) -> Unit = { _
 /**
  * 고정 패널(조작 막대 등) 위에서 끝나는 스크롤 본문의 아래 경계 "더 있음" 표시(DESIGN 4.5).
  * 아래로 더 내릴 내용이 있을 때만 경계에 `outlineVariant` 구분선을 둔다. 장식 그라데이션·흐림은 쓰지 않는다(DESIGN 8).
+ * 바탕이 흰색이 아닌 곳은 구분선이 묻히지 않는 [color]를 준다(대화상자는 `outline`, #349).
  * 끝까지 내리면 사라진다. 구분선은 스크롤 영역 아래끝(패널 위끝)에 둔다. 스크롤 안쪽 아래 여백[trailingPadding]만 남았으면 더 있는 내용이 아니다.
  */
 @Composable
-fun ScrollEdgeCue(scroll: ScrollState, scrollTag: String, modifier: Modifier = Modifier, trailingPadding: Dp = 0.dp) {
+fun ScrollEdgeCue(scroll: ScrollState, scrollTag: String, modifier: Modifier = Modifier, trailingPadding: Dp = 0.dp, color: Color = SunSeatTheme.scheme.outlineVariant) {
     val padding = with(LocalDensity.current) { trailingPadding.roundToPx() }
     if (scroll.maxValue - scroll.value > padding) HorizontalDivider(modifier.fillMaxWidth().testTag("${scrollTag}_more").semantics { this[ScrollEdgeKey] = scrollTag },
-        thickness = Sizes.hairline, color = SunSeatTheme.scheme.outlineVariant)
+        thickness = Sizes.hairline, color = color)
 }
 
 /** 측정 전 첫 프레임에는 [estimate], 측정 뒤에는 [measured]를 쓴다. */
