@@ -95,6 +95,8 @@ class ResultTilesTest {
         render(fontScale = fontScale)
         val density = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
         listOf("result_restart_button" to "다시 찾기", "result_share_button" to "공유하기").forEach { (tag, label) ->
+            // #347: 쌓이는 크기에서는 버튼이 본문 맨 끝에 있다.
+            compose.onNodeWithTag(tag).performScrollTo()
             val button = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
             assertTrue("touch height: $label", button.height / density >= 48f)
             val text = compose.onNodeWithText(label, useUnmergedTree = true)

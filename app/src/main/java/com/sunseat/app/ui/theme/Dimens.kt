@@ -79,9 +79,6 @@ object Sizes {
     /** 상단 떠 있는 캡슐 아래로 내용이 시작하는 여백 */
     val topCapsuleClearance = 80.dp
 
-    /** 하단 떠 있는 캡슐 위로 스크롤이 끝나는 여백 */
-    val bottomCapsuleClearance = 112.dp
-
     val iconSmall = 18.dp
     val iconMedium = 20.dp
     val iconLarge = 32.dp
