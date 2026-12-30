@@ -1,6 +1,7 @@
 package com.sunseat.app.ui.routes
 
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +24,9 @@ import com.sunseat.app.data.routes.SavedRoutesRepository
 import com.sunseat.app.domain.SunGoal
 import com.sunseat.app.domain.TripRequest
 import com.sunseat.app.ui.components.QuietButton
+import com.sunseat.app.ui.components.WordText
+import com.sunseat.app.ui.theme.bodyByWords
+import com.sunseat.app.ui.theme.headingByWords
 import kotlinx.coroutines.launch
 
 /**
@@ -88,8 +92,9 @@ private fun SaveRouteNotice(notice: SaveNotice, name: String, onDismiss: () -> U
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("saved_route_notice"),
-        title = { Text(stringResource(title)) },
-        text = { Text(body, style = MaterialTheme.typography.bodyMedium) },
+        // 제목과 본문은 어절 사이에서만 줄을 바꾼다(DESIGN 4.4, #346).
+        title = { WordText(stringResource(title), style = LocalTextStyle.current.headingByWords()) },
+        text = { WordText(body, style = MaterialTheme.typography.bodyMedium.bodyByWords()) },
         confirmButton = { QuietButton(onClick = onDismiss) { Text(stringResource(R.string.common_ok)) } },
     )
 }

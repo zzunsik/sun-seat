@@ -31,10 +31,15 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.sunseat.app.ui.theme.Motion
 import com.sunseat.app.ui.theme.Sizes
@@ -70,12 +75,29 @@ fun SideTimeline(
     LaunchedEffect(Unit) {
         if (fill.value < 1f) fill.animateTo(1f, tween(durationMillis = Motion.TIMELINE_FILL_MS, delayMillis = Motion.TIMELINE_DELAY_MS))
     }
+    val labelStyle = MaterialTheme.typography.labelMedium
+    // 고른 쪽 이름은 굵어진다. 고른 쪽이 바뀌어도 막대가 움직이지 않게 늘 굵은 글로 잰다.
+    val labelWidth = timelineLabelWidth(labelStyle.copy(fontWeight = SelectedLabelWeight))
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         Legend(showGap = gaps.isNotEmpty())
-        TimelineRow(stringResource(R.string.common_left), leftSun, gaps, fill.value, selected = if (showSelection) 1f - selectedRight else 0f)
-        TimelineRow(stringResource(R.string.common_right), rightSun, gaps, fill.value, selected = if (showSelection) selectedRight else 0f)
-        TickRow(ticks, Modifier.fillMaxWidth().padding(start = Sizes.timelineLabel))
+        TimelineRow(stringResource(R.string.common_left), labelWidth, leftSun, gaps, fill.value, selected = if (showSelection) 1f - selectedRight else 0f)
+        TimelineRow(stringResource(R.string.common_right), labelWidth, rightSun, gaps, fill.value, selected = if (showSelection) selectedRight else 0f)
+        TickRow(ticks, Modifier.fillMaxWidth().padding(start = labelWidth).testTag("timeline_ticks"))
     }
+}
+
+private val SelectedLabelWeight = FontWeight.ExtraBold
+
+/**
+ * 시간 막대 이름("왼쪽"·"오른쪽") 칸의 폭(#346, DESIGN 4.4). `Sizes.timelineLabel`이 최소이고, [style]로 잰 이름과 막대 사이 틈(`Spacing.xs`)이
+ * 더 넓으면 그만큼 넓힌다. 글자를 줄이거나 말줄임하지 않는다. 막대·시각 눈금·슬라이더의 시작 위치가 모두 이 값을 쓴다.
+ */
+@Composable
+internal fun timelineLabelWidth(style: TextStyle): Dp {
+    val measurer = rememberTextMeasurer()
+    val labels = listOf(stringResource(R.string.common_left), stringResource(R.string.common_right))
+    val widest = labels.maxOf { measurer.measure(it, style, softWrap = false).size.width }
+    return with(LocalDensity.current) { maxOf(Sizes.timelineLabel, widest.toDp() + Spacing.xs) }
 }
 
 @Composable
@@ -120,7 +142,7 @@ private fun DrawScope.drawHatch(x0: Float, x1: Float, color: Color) {
 }
 
 @Composable
-private fun TimelineRow(label: String, sun: List<SunSpan>, gaps: List<SunSpan>, progress: Float, selected: Float) {
+private fun TimelineRow(label: String, labelWidth: Dp, sun: List<SunSpan>, gaps: List<SunSpan>, progress: Float, selected: Float) {
     val c = SunSeatTheme.colors
     val gapColor = SunSeatTheme.scheme.outline
     val ring = SunSeatTheme.scheme.onSurface
@@ -138,11 +160,11 @@ private fun TimelineRow(label: String, sun: List<SunSpan>, gaps: List<SunSpan>, 
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected > 0.5f) FontWeight.ExtraBold else null,
+            fontWeight = if (selected > 0.5f) SelectedLabelWeight else null,
             color = SunSeatTheme.scheme.onSurface,
-            modifier = Modifier.width(Sizes.timelineLabel),
+            modifier = Modifier.width(labelWidth),
         )
-        Canvas(Modifier.weight(1f).height(Sizes.timelineBar)) {
+        Canvas(Modifier.weight(1f).height(Sizes.timelineBar).testTag("timeline_bar")) {
             val inset = 3.dp.toPx()
             val r = CornerRadius(Sizes.timelineBarRadius.toPx())
             val inner = Size(size.width - inset * 2, size.height - inset * 2)

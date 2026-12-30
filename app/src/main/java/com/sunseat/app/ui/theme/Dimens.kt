@@ -92,7 +92,7 @@ object Sizes {
     /** 터치하는 한 줄 행(설정 선택 행 등) 최소 높이. docs/DESIGN.md 4.2 */
     val listRowInteractive = 56.dp
 
-    /** 타임라인 줄 라벨 폭과 막대 높이 */
+    /** 타임라인 줄 라벨 최소 폭(큰 글자에서는 `timelineLabelWidth`가 글 폭만큼 넓힌다)과 막대 높이 */
     val timelineLabel = 56.dp
     val timelineBar = 28.dp
     val timelineBarRadius = 6.dp
