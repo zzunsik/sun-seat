@@ -142,7 +142,10 @@ class RouteLineLegendTest(private val wordJoiner: Boolean) {
         compose.onNodeWithTag(RESULT_LINE_LEGEND_TAG, useUnmergedTree = true).performScrollTo()
         compose.waitForIdle()
         // 본문은 아래 행동 바 밑으로 지나간다. 범례 줄을 행동 바 위로 올려 보이는 상태에서 본다(지도도 함께 보이게 가운데쯤).
-        fun capsule() = compose.onNode(SemanticsMatcher.expectValue(OverlayKey, "result_actions_capsule"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        // 행동이 본문 끝에 있는 큰 글자(#347)에서는 행동 바가 없으므로 화면 아래끝을 기준으로 삼는다.
+        val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        fun capsule() = compose.onAllNodes(SemanticsMatcher.expectValue(OverlayKey, "result_actions_capsule"), useUnmergedTree = true).fetchSemanticsNodes()
+            .singleOrNull()?.boundsInRoot ?: screen.copy(top = screen.bottom)
         val legend = compose.onNodeWithTag(RESULT_LINE_LEGEND_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, legend.bottom - (capsule().top - legend.height * 2)) }
         compose.waitForIdle()

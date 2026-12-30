@@ -3,6 +3,7 @@ package com.sunseat.app.ui.update
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,11 +12,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,6 +28,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import com.sunseat.app.R
+import com.sunseat.app.ui.components.DialogBody
 import com.sunseat.app.ui.components.WordText
 import com.sunseat.app.data.update.GitHubReleaseRepository
 import com.sunseat.app.ui.components.PrimaryButton
@@ -75,6 +79,10 @@ fun UpdateNotice(version: String, onClick: () -> Unit, modifier: Modifier = Modi
  * [onDownload]는 그 버전의 APK 주소를, [onOpen]은 릴리스 페이지를 브라우저로 연다(#260).
  * [onSkip]이 있으면 "이 버전 건너뛰기"를 보인다(첫 화면). 설정에서 직접 확인했을 때는 보이지 않는다.
  * 버튼은 한 열로 놓고 어절 사이에서만 줄을 바꿔 큰 글자에서도 문구가 꺾이거나 잘리지 않는다(DESIGN 4.4).
+ *
+ * 본문과 버튼을 한 스크롤에 넣는다(#349). 버튼 네 개가 높이를 다 쓰는 가로 화면에서 버튼을 고정하면 본문 자리가 남지 않는다.
+ * 다 들어가는 화면에서는 스크롤되지 않아 버튼이 고정된 대화상자와 같은 모양이다. [AlertDialog]는 본문 칸 아래에 버튼 줄 자리를
+ * 따로 비우므로 본문 칸을 쓰지 않고 버튼 칸에 함께 넣고, 둘 사이 간격은 그 자리와 같은 24dp로 둔다.
  */
 @Composable
 fun UpdateDialog(version: String, onDownload: () -> Unit, onOpen: () -> Unit, onDismiss: () -> Unit, onSkip: (() -> Unit)? = null) {
@@ -82,11 +90,14 @@ fun UpdateDialog(version: String, onDownload: () -> Unit, onOpen: () -> Unit, on
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { UpdateDialogTitle(version) },
-        text = { UpdateDialogText(skippable = onSkip != null) },
-        confirmButton = { UpdateDialogButtons(onDownload = onDownload, onOpen = onOpen, onDismiss = onDismiss, onSkip = onSkip) },
+        confirmButton = {
+            DialogBody("update_dialog_body", verticalArrangement = Arrangement.spacedBy(Spacing.xl)) {
+                CompositionLocalProvider(LocalContentColor provides scheme.onSurface) { UpdateDialogText(skippable = onSkip != null) }
+                Box(Modifier.align(Alignment.End)) { UpdateDialogButtons(onDownload = onDownload, onOpen = onOpen, onDismiss = onDismiss, onSkip = onSkip) }
+            }
+        },
         containerColor = scheme.surface,
         titleContentColor = scheme.onSurface,
-        textContentColor = scheme.onSurface,
     )
 }
 
