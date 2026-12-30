@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -46,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -191,51 +193,36 @@ fun ResultScreen(
                 }
             }
         }
+        // 아래 캡슐 슬롯은 아래·옆 인셋만 받는다(위 인셋까지 받으면 본문 아래 여백이 상태 표시줄만큼 커진다).
+        val bottomCapsuleSpace = Modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+            .padding(horizontal = Spacing.m, vertical = Spacing.m)
         val bottomCapsule: @Composable () -> Unit = {
-            if (result != null) {
-                FloatingCapsule(
-                    Modifier
-                        // 아래 캡슐 슬롯은 아래·옆 인셋만 받는다(위 인셋까지 받으면 본문 아래 여백이 상태 표시줄만큼 커진다).
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                        .padding(horizontal = Spacing.m, vertical = Spacing.m)
-                        .fillMaxWidth()
-                        .overlay("result_actions_capsule"),
-                ) {
-                    // #231: 버튼 글자는 한 줄로 두고, 두 버튼이 반씩 나란히 들어가지 않으면 위아래로 쌓는다(DESIGN 4.4).
-                    ActionPair(
-                        first = {
-                            QuietButton(onClick = actions.onRestart, modifier = Modifier.testTag("result_restart_button")) {
-                                Icon(painterResource(R.drawable.ic_ms_refresh), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
-                                Spacer(Modifier.size(Spacing.s))
-                                Text(stringResource(R.string.result_restart), style = MaterialTheme.typography.labelLarge, softWrap = false)
-                            }
-                        },
-                        second = {
-                            PrimaryButton(onClick = actions.onShare, modifier = Modifier.testTag("result_share_button")) {
-                                Icon(painterResource(R.drawable.ic_ms_share), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
-                                Spacer(Modifier.size(Spacing.s))
-                                Text(stringResource(R.string.result_share), style = MaterialTheme.typography.labelLarge, softWrap = false)
-                            }
-                        },
-                    )
-                }
+            FloatingCapsule(bottomCapsuleSpace.fillMaxWidth().overlay("result_actions_capsule")) {
+                ActionRow(actions)
             }
         }
         androidx.compose.ui.layout.SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
             val loose = constraints.copy(minWidth = 0, minHeight = 0)
             val top = subcompose(ResultScreenSlot.Top, topCapsule).map { it.measure(loose) }
-            val bottom = subcompose(ResultScreenSlot.Bottom, bottomCapsule).map { it.measure(loose) }
+            // #347: 두 버튼이 나란히 들어가지 않으면 아래 캡슐을 띄우지 않고 본문 맨 끝에 둔다. 판단은 여기 한 곳에서만 하고,
+            // 본문보다 먼저 재므로 첫 프레임부터 배치가 정해져 있다.
+            val actionsInBody = result != null && subcompose(ResultScreenSlot.ActionsWidth) { ActionRowWidth(bottomCapsuleSpace) }
+                .maxOf { it.measure(Constraints()).width } > constraints.maxWidth
+            val bottom = if (result == null || actionsInBody) emptyList()
+                else subcompose(ResultScreenSlot.Bottom, bottomCapsule).map { it.measure(loose) }
             val showNames = namesTruncated[0]
             // 슬롯 높이에는 캡슐 바깥 여백(위 Spacing.s·아래 Spacing.m, 시스템 바 쪽 여백 포함)이 들어 있다. 본문 쪽 바깥 여백은 빼고
             // 캡슐 끝에서 Spacing.l을 둔다(#172의 측정 위치 기준과 같은 값).
             val topPadding = (top.maxOf { it.height } - Spacing.s.roundToPx()).toDp() + Spacing.l
-            val bottomPadding = if (bottom.isEmpty()) insets.calculateBottomPadding() + Sizes.bottomCapsuleClearance
+            // 캡슐이 없으면 시스템 바 위에서 같은 간격을 둔다.
+            val bottomPadding = if (bottom.isEmpty()) insets.calculateBottomPadding() + Spacing.l
                 else (bottom.maxOf { it.height } - Spacing.m.roundToPx()).toDp() + Spacing.l
             val body = subcompose(ResultScreenSlot.Body) {
                 if (result == null) {
                     Loading(insets.calculateTopPadding(), animateIn)
                 } else {
-                    ResultContent(request, result, actions, animateIn, zone, topPadding, bottomPadding, routeSaved, state.weather, showNames)
+                    ResultContent(request, result, actions, animateIn, zone, topPadding, bottomPadding, routeSaved, state.weather, showNames, actionsInBody)
                 }
             }.map { it.measure(constraints) }
             val width = constraints.maxWidth
@@ -250,54 +237,91 @@ fun ResultScreen(
     }
 }
 
-private enum class ResultScreenSlot { Top, Body, Bottom }
+private enum class ResultScreenSlot { Top, ActionsWidth, Bottom, Body }
 
 /** 테스트가 결과 본문의 위·아래 여백(캡슐 측정값에서 구한 값)을 읽는 의미 속성(낭독에는 쓰이지 않는다, #283). */
 val ResultBodyPaddingKey = androidx.compose.ui.semantics.SemanticsPropertyKey<Pair<Dp, Dp>>("ResultBodyPadding")
 
+@Composable
+private fun RestartButton(onClick: () -> Unit, modifier: Modifier = Modifier, label: @Composable (Int) -> Unit = { ActionLabel(it) }) {
+    QuietButton(onClick = onClick, modifier = modifier) {
+        Icon(painterResource(R.drawable.ic_ms_refresh), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
+        Spacer(Modifier.size(Spacing.s))
+        label(R.string.result_restart)
+    }
+}
+
+@Composable
+private fun ShareButton(onClick: () -> Unit, modifier: Modifier = Modifier, label: @Composable (Int) -> Unit = { ActionLabel(it) }) {
+    PrimaryButton(onClick = onClick, modifier = modifier) {
+        Icon(painterResource(R.drawable.ic_ms_share), contentDescription = null, modifier = Modifier.size(Sizes.iconMedium))
+        Spacer(Modifier.size(Spacing.s))
+        label(R.string.result_share)
+    }
+}
+
+/** 두 행동의 글자. 한 줄로만 둔다(#231). */
+@Composable
+private fun ActionLabel(textRes: Int) {
+    Text(stringResource(textRes), style = MaterialTheme.typography.labelLarge, softWrap = false)
+}
+
 /**
- * 두 행동을 같은 폭으로 나란히 둔다. 어느 한쪽이 반 폭에 한 줄로 들어가지 않으면 위아래에 쌓는다.
- * 판단은 실제 측정 폭과 버튼의 한 줄 폭(글자 크기 반영)으로 한다(DESIGN 4.4 재배치 우선).
- * 쌓으면 감싸는 캡슐이 높아져 모서리 곡선이 커지므로, 버튼을 좌우로 (캡슐 높이 − 버튼 높이)/2만큼 들여
- * 버튼 모서리와 캡슐 곡선 사이에도 [padding]만큼 여백이 남게 한다.
+ * 두 행동을 같은 폭으로 나란히 두는 데 필요한 폭만 잰다. 배치하지 않으므로 그려지지 않는다(#231, #347).
+ * 실제 버튼의 한 줄 폭(글자 크기 반영)을 재고 [modifier]로 캡슐 바깥 여백·인셋까지 더하므로, 잰 폭을 화면 폭과 바로 비교한다.
+ * 글자 자리에는 [ActionLabel]과 폭이 같은 빈 칸을 둔다. 글자를 그대로 두면 같은 글이 의미 트리에 두 번 나온다.
+ * 배치([ActionRow] 또는 [ActionStack])를 고르는 기준은 이 폭 하나다(DESIGN 4.4 재배치 우선).
  */
 @Composable
-private fun ActionPair(first: @Composable () -> Unit, second: @Composable () -> Unit, modifier: Modifier = Modifier,
-    padding: Dp = Spacing.s, gap: Dp = Spacing.s) {
-    androidx.compose.ui.layout.Layout(contents = listOf(first, second), modifier = modifier) { (firsts, seconds), constraints ->
+private fun ActionRowWidth(modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    val density = LocalDensity.current
+    val labelSpace: @Composable (Int) -> Unit = { textRes ->
+        val width = measurer.measure(stringResource(textRes), style, softWrap = false).size.width
+        Spacer(Modifier.width(with(density) { width.toDp() }))
+    }
+    androidx.compose.ui.layout.Layout(
+        content = {
+            RestartButton(onClick = {}, label = labelSpace)
+            ShareButton(onClick = {}, label = labelSpace)
+        },
+        modifier = modifier.clearAndSetSemantics {},
+    ) { buttons, _ ->
+        layout(2 * buttons.maxOf { it.maxIntrinsicWidth(Constraints.Infinity) } + Spacing.s.roundToPx() + 2 * Spacing.s.roundToPx(), 0) {}
+    }
+}
+
+/** 떠 있는 아래 캡슐 안의 두 행동. 같은 폭으로 나란히 둔다. [ActionRowWidth]가 들어갈 때만 쓴다. */
+@Composable
+private fun ActionRow(actions: ResultActions, modifier: Modifier = Modifier) {
+    androidx.compose.ui.layout.Layout(
+        content = {
+            RestartButton(actions.onRestart, Modifier.testTag("result_restart_button"))
+            ShareButton(actions.onShare, Modifier.testTag("result_share_button"))
+        },
+        modifier = modifier,
+    ) { (restart, share), constraints ->
         val width = constraints.maxWidth
-        val padPx = padding.roundToPx()
-        val gapPx = gap.roundToPx()
-        val a = firsts.first()
-        val b = seconds.first()
-        val inner = (width - 2 * padPx).coerceAtLeast(0)
-        val half = ((inner - gapPx) / 2).coerceAtLeast(0)
-        val sideBySide = a.maxIntrinsicWidth(Constraints.Infinity) <= half && b.maxIntrinsicWidth(Constraints.Infinity) <= half
-        if (sideBySide) {
-            val each = Constraints(minWidth = half, maxWidth = half)
-            val pa = a.measure(each)
-            val pb = b.measure(each)
-            val rowHeight = maxOf(pa.height, pb.height)
-            layout(width, rowHeight + 2 * padPx) {
-                pa.placeRelative(padPx, padPx + (rowHeight - pa.height) / 2)
-                pb.placeRelative(width - padPx - half, padPx + (rowHeight - pb.height) / 2)
-            }
-        } else {
-            val buttonHeight = maxOf(a.minIntrinsicHeight(inner), b.minIntrinsicHeight(inner))
-            val total = 2 * buttonHeight + gapPx + 2 * padPx
-            val curveInset = maxOf(padPx, (total - buttonHeight) / 2).coerceAtMost(width / 4)
-            // 들인 폭에 한 줄 라벨이 들어가지 않을 만큼 글자가 크면 들이지 않고 안쪽 여백만 둔다(잘림 방지).
-            val labelWidth = maxOf(a.maxIntrinsicWidth(Constraints.Infinity), b.maxIntrinsicWidth(Constraints.Infinity))
-            val inset = if (labelWidth <= width - 2 * curveInset) curveInset else padPx
-            val stackWidth = (width - 2 * inset).coerceAtLeast(0)
-            val full = Constraints(minWidth = stackWidth, maxWidth = stackWidth)
-            val pa = a.measure(full)
-            val pb = b.measure(full)
-            layout(width, padPx + pa.height + gapPx + pb.height + padPx) {
-                pa.placeRelative(inset, padPx)
-                pb.placeRelative(inset, padPx + pa.height + gapPx)
-            }
+        val padding = Spacing.s.roundToPx()
+        val half = ((width - 2 * padding - Spacing.s.roundToPx()) / 2).coerceAtLeast(0)
+        val each = Constraints(minWidth = half, maxWidth = half)
+        val a = restart.measure(each)
+        val b = share.measure(each)
+        val rowHeight = maxOf(a.height, b.height)
+        layout(width, rowHeight + 2 * padding) {
+            a.placeRelative(padding, padding + (rowHeight - a.height) / 2)
+            b.placeRelative(width - padding - half, padding + (rowHeight - b.height) / 2)
         }
+    }
+}
+
+/** 나란히 들어가지 않을 때 본문 맨 끝에 위아래로 쌓은 두 행동(#347). 순서와 역할은 캡슐과 같다. */
+@Composable
+private fun ActionStack(actions: ResultActions, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        RestartButton(actions.onRestart, Modifier.fillMaxWidth().testTag("result_restart_button"))
+        ShareButton(actions.onShare, Modifier.fillMaxWidth().testTag("result_share_button"))
     }
 }
 
@@ -328,6 +352,8 @@ private fun ResultContent(
     weather: TripWeather? = null,
     /** #283: 위 캡슐에서 출발·도착 이름이 잘렸으면 본문 맨 위에 전체 이름 줄을 둔다. */
     showJourneyNames: Boolean = false,
+    /** #347: 두 행동이 아래 캡슐에 나란히 들어가지 않으면 본문 맨 끝에 둔다. */
+    showActions: Boolean = false,
 ) {
     val scheme = SunSeatTheme.scheme
     val reduce = SunSeatTheme.reduceMotion || !animateIn
@@ -504,7 +530,7 @@ private fun ResultContent(
                 }
             }
         }
-        Stagger(shown, index) {
+        Stagger(shown, index++) {
             SectionCard(title = stringResource(R.string.result_legs), titleStyle = cardTitle) {
                 // #263: 자리 추천 구간이 둘 이상일 때만 구간마다 날씨 안내를 두고, 출처는 묶음 끝에 한 번 둔다.
                 val legWeather = weather?.takeIf { showLegWeather(result, it) }
@@ -519,6 +545,8 @@ private fun ResultContent(
                 }
             }
         }
+        // 카드와 같은 시점에 나타나야 카드가 붙기 전 화면 위쪽에 먼저 그려졌다가 밀려나지 않는다.
+        if (showActions) Stagger(shown, index) { ActionStack(actions) }
     }
 }
 
