@@ -2,6 +2,8 @@ package com.sunseat.app.ui.candidates
 
 import android.app.Application
 import android.view.View
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.BottomSheetScaffoldState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetValue
@@ -10,8 +12,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
@@ -292,12 +296,33 @@ class CandidateTextWrapTest(private val wordJoiner: Boolean) {
         assertEquals("same row", sort.top.value, button.top.value, 0.5f)
         assertTrue("above the list", button.bottom <= bounds("candidate_list").top)
         assertTrue("touch height $button $sort", button.bottom - button.top >= 47.9.dp && sort.bottom - sort.top >= 47.9.dp)
-        // 안내 버튼의 태그는 좌우 여백 4dp를 포함한다.
-        assertTrue("touch gap $button $sort", sort.left - (button.right - 4.dp) >= 7.9.dp)
+        // 잰 영역은 버튼 바깥 여백을 뺀 터치 영역이다.
+        assertTrue("touch gap $button $sort", sort.left - button.right >= 7.9.dp)
         for (text in listOf("구간·햇빛 안내", "추천순")) assertEquals("$text on one line", 1, compose.onNodeWithText(text, useUnmergedTree = true).wordLayout(text).lineCount)
         compose.onNodeWithTag("walk_scope_notice").performTouchInput { click() }
         compose.waitForIdle()
         compose.onNodeWithText("닫기").assertIsDisplayed()
+    }
+
+    /** 폭을 1dp씩 넓혀, 두 버튼이 한 줄에 놓이기 시작하는 가장 빠듯한 폭에서도 터치 영역 사이가 8dp인지 본다. */
+    @Test fun touchGapHoldsAtTheNarrowestSharedRow() {
+        var width by mutableIntStateOf(320)
+        content {
+            Box(Modifier.width(width.dp)) {
+                CandidatesScreen(CandidatesFixtures.transitRequest.copy(departure = LocalDateTime.of(2026, 12, 30, 10, 33)),
+                    CandidatesState.Options(items(), sort = CandidateSort.SUN), CandidatesActions(), animateLoader = false)
+            }
+        }
+        val gaps = (320..360).mapNotNull {
+            width = it
+            compose.waitForIdle()
+            val sort = bounds("candidates_sort")
+            val button = bounds("walk_scope_notice")
+            if (button.bottom <= bounds("candidate_list").top) (sort.left - button.right).value else null
+        }
+        assertTrue("the buttons share the row at some width", gaps.isNotEmpty())
+        assertEquals("touch gap at the narrowest shared row, all gaps $gaps", 8f, gaps.first(), 0.99f)
+        assertTrue("touch gaps $gaps", gaps.all { it >= 7.9f })
     }
 
     /** 정렬 이름이 길어 한 줄에 함께 들어가지 않으면 겹치거나 꺾지 않고 목록에 둔다. */

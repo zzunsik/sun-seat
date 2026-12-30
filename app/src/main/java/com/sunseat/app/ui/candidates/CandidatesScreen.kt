@@ -390,7 +390,8 @@ fun CandidatesScreen(
             }
     }
     val scopeNotice = if (request.mode == TravelMode.TRANSIT) stringResource(if (options?.sort == CandidateSort.WALK) R.string.candidates_walk_scope_sort else R.string.candidates_walk_scope) else null
-    val scopeBesideSort = !landscape && scopeNotice != null && options != null && request.departure != null &&
+    // 필터 결과가 0건이면 목록과 함께 안내 버튼도 두지 않는다.
+    val scopeBesideSort = !landscape && scopeNotice != null && options != null && options.visible.isNotEmpty() && request.departure != null &&
         scopeFitsBesideSort(maxWidth, timeBasisText(request.departure), sortLabel(options.sort, request.goal))
     // 시트(세로) 또는 오른쪽 패널(가로, #144)의 내용. 가로 패널은 화면 높이 전체를 쓴다.
     val panel: @Composable () -> Unit = {
@@ -689,15 +690,20 @@ private fun OptionList(items: List<CandidateUi>, selectedId: Int?, request: Trip
     LazyColumn(Modifier.fillMaxSize().testTag("candidate_list").onGloballyPositioned {
         onVisibleEnd(it.findRootCoordinates().size.height - navigationBottomPx - it.positionInRoot().y)
     }, state = listState, contentPadding = PaddingValues(top = content.calculateTopPadding(), bottom = content.calculateBottomPadding())) {
-        // 안내가 정렬 줄로 올라가도(#344) 항목은 빈 채로 두어 후보 카드의 순번(optionListLeadingItems)이 바뀌지 않는다.
-        if (scopeNotice != null) item(key = "walk_scope") { if (!scopeBesideSort) WalkScopeButton(scopeNotice) }
-        // #134: 목록 항목은 자체 좌우 여백을 갖는다(LazyColumn은 위·아래 여백만 받는다). 안내 줄도 후보 행과 같은 화면 여백에서 시작한다.
-        request.departure?.let { departure -> item(key = "time_basis") {
-            // 큰 글자에서도 "30 / 일"처럼 꺾이지 않는다. docs/DESIGN.md 4.4 (#325)
-            WordText(timeBasisText(departure),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.screen),
-                style = MaterialTheme.typography.bodySmall.ellipsizedByWords(), color = SunSeatTheme.scheme.onSurfaceVariant)
-        } }
+        // 안내 버튼과 햇빛 기준 안내는 항목 하나다(#344). 버튼이 정렬 줄로 올라가거나 돌아와도 항목 수(optionListLeadingItems)가 같고,
+        // 맨 위였던 목록은 그대로 맨 위라 돌아온 버튼이 보인다. 버튼 자리에 높이 0인 항목을 따로 두면 목록이 그 항목을 지나친 것으로 본다.
+        if (optionListLeadingItems(request) > 0) item(key = "list_notices") {
+            Column {
+                if (scopeNotice != null && !scopeBesideSort) WalkScopeButton(scopeNotice)
+                // #134: 목록 항목은 자체 좌우 여백을 갖는다(LazyColumn은 위·아래 여백만 받는다). 안내 줄도 후보 행과 같은 화면 여백에서 시작한다.
+                request.departure?.let { departure ->
+                    // 큰 글자에서도 "30 / 일"처럼 꺾이지 않는다. docs/DESIGN.md 4.4 (#325)
+                    WordText(timeBasisText(departure),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.screen),
+                        style = MaterialTheme.typography.bodySmall.ellipsizedByWords(), color = SunSeatTheme.scheme.onSurfaceVariant)
+                }
+            }
+        }
         items(items, key = { it.id }) { item ->
             Column {
                 CandidateCard(item, item.id == selectedId, request, onClick = { haptics.selectionChanged(); actions.onHighlight(item) }, onView = { haptics.press(); actions.onSelect(item) },
@@ -814,9 +820,9 @@ private fun Message(
 /** [CandidatesEffect.Reveal]·[CandidatesEffect.FocusCard]가 목록·카드 구성을 기다리는 최대 프레임 수. */
 private const val REVEAL_WAIT_FRAMES = 10
 
-/** 목록에서 후보 카드 앞에 오는 항목 수: 대중교통 도보 범위 안내(#73), 시각 기준 안내(#128). [OptionList]의 항목 순서와 같다. */
+/** 목록에서 후보 카드 앞에 오는 항목 수: 대중교통 도보 범위 안내(#73)와 시각 기준 안내(#128)를 묶은 항목 하나. [OptionList]의 항목 순서와 같다. */
 private fun optionListLeadingItems(request: TripRequest): Int =
-    (if (request.mode == TravelMode.TRANSIT) 1 else 0) + (if (request.departure != null) 1 else 0)
+    if (request.mode == TravelMode.TRANSIT || request.departure != null) 1 else 0
 
 /** 화면 읽기(터치 탐색)가 켜져 있는가. 켜고 끄면 다시 구성한다. */
 @Composable
