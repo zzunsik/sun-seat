@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.Dp
 import com.sunseat.app.R
 import com.sunseat.app.domain.*
 import com.sunseat.app.ui.components.*
@@ -46,12 +47,13 @@ internal fun SimulationControls(result: TripResult, boundaries: List<Float>, sta
     val duration=Duration.between(result.departure,result.modeledArrival).toMillis().coerceAtLeast(1)
     val progress=(state.elapsedMillis.toFloat()/duration).coerceIn(0f,1f)
     val label=stringResource(R.string.simulation_slider)
+    val labelWidth=timelineLabelWidth(MaterialTheme.typography.labelSmall)
     @Composable fun Timeline(modifier: Modifier) {
         Column(modifier,verticalArrangement=Arrangement.spacedBy(Spacing.xs)) {
-            ExposureTracks(result,boundaries,progress)
-            SunSeatSlider(progress,actions.seek,Modifier.fillMaxWidth().padding(start=Sizes.timelineLabel)
+            ExposureTracks(result,boundaries,progress,labelWidth)
+            SunSeatSlider(progress,actions.seek,Modifier.fillMaxWidth().padding(start=labelWidth)
                 .semantics { contentDescription=label; stateDescription=currentTime })
-            FlowRow(Modifier.fillMaxWidth().padding(start=Sizes.timelineLabel+Sizes.sliderThumbWidth/2,end=Sizes.sliderThumbWidth/2),
+            FlowRow(Modifier.fillMaxWidth().padding(start=labelWidth+Sizes.sliderThumbWidth/2,end=Sizes.sliderThumbWidth/2),
                 horizontalArrangement=Arrangement.SpaceBetween,verticalArrangement=Arrangement.spacedBy(Spacing.xs)) {
                 Text(startTime,style=MaterialTheme.typography.labelSmall)
                 Text(stringResource(R.string.simulation_scrub_time,currentTime),style=MaterialTheme.typography.labelSmall)
@@ -103,7 +105,7 @@ private fun PlaybackButtons(state: SimulationUiState, available: Boolean, action
 }
 
 @Composable
-private fun ExposureTracks(result: TripResult, boundaries: List<Float>, progress: Float) {
+private fun ExposureTracks(result: TripResult, boundaries: List<Float>, progress: Float, labelWidth: Dp) {
     val colors=SunSeatTheme.colors
     val scheme=SunSeatTheme.scheme
     val duration=Duration.between(result.departure,result.modeledArrival).toMillis().coerceAtLeast(1)
@@ -121,8 +123,8 @@ private fun ExposureTracks(result: TripResult, boundaries: List<Float>, progress
     Column(Modifier.fillMaxWidth().clearAndSetSemantics {},verticalArrangement=Arrangement.spacedBy(Spacing.xs)) {
         listOf(result.leftSpans,result.rightSpans).forEachIndexed { index,spans ->
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text(stringResource(if(index==0) R.string.common_left else R.string.common_right),Modifier.width(Sizes.timelineLabel),style=MaterialTheme.typography.labelSmall)
-                Canvas(Modifier.weight(1f).padding(horizontal=Sizes.sliderThumbWidth/2).height(Sizes.exposureBar).clip(CapsuleShape)) {
+                Text(stringResource(if(index==0) R.string.common_left else R.string.common_right),Modifier.width(labelWidth),style=MaterialTheme.typography.labelSmall)
+                Canvas(Modifier.weight(1f).padding(horizontal=Sizes.sliderThumbWidth/2).height(Sizes.exposureBar).testTag("simulation_exposure_bar").clip(CapsuleShape)) {
                     drawRect(scheme.surfaceContainerHigh)
                     intervals.forEach { interval ->
                         val start=(Duration.between(result.departure,interval.start).toMillis().toFloat()/duration).coerceIn(0f,1f)

@@ -666,9 +666,11 @@ private fun WalkScopeButton(notice: String) {
     if (showScope) AlertDialog(
         onDismissRequest = { showScope = false },
         title = { Text(stringResource(R.string.candidates_scope_action)) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            Text(notice)
-            Text(stringResource(R.string.candidates_scope_detail))
+        // 본문은 어절 사이에서만 줄을 바꾸고, 대화상자 높이를 넘으면 본문만 스크롤한다(DESIGN 4.4, #346).
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            val style = LocalTextStyle.current.bodyByWords()
+            WordText(notice, style = style)
+            WordText(stringResource(R.string.candidates_scope_detail), style = style)
         } },
         confirmButton = { QuietButton(onClick = { showScope = false }) { Text(stringResource(R.string.candidates_scope_close)) } },
     )
