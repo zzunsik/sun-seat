@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
@@ -200,8 +201,15 @@ class CandidateTextWrapTest(private val wordJoiner: Boolean) {
 
     /** 320dp·1.5배에서 첫 후보 전체와 다음 후보의 총시간이 화면 안에 있다. */
     @Test @Config(qualifiers = "w320dp-h640dp-xxhdpi")
-    fun oneCandidateAndNextTotalTimeStayVisible() {
-        showList(CandidatesFixtures.transitRequest, items())
+    fun oneCandidateAndNextTotalTimeStayVisible() = assertOneCandidateAndNextTotalTime(departure = null)
+
+    /** 출발 시각을 고르면 햇빛 기준 안내가 목록 맨 위에 더 붙는다(#342). */
+    @Test @Config(qualifiers = "w320dp-h640dp-xxhdpi")
+    fun oneCandidateAndNextTotalTimeStayVisibleWithDeparture() =
+        assertOneCandidateAndNextTotalTime(departure = LocalDateTime.of(2026, 12, 30, 10, 33))
+
+    private fun assertOneCandidateAndNextTotalTime(departure: LocalDateTime?) {
+        showList(CandidatesFixtures.transitRequest.copy(departure = departure), items())
         val screen = compose.onRoot().getUnclippedBoundsInRoot()
         val list = compose.onNodeWithTag("candidate_list").getUnclippedBoundsInRoot()
         val first = compose.onNodeWithTag("candidate_0").getUnclippedBoundsInRoot()
@@ -209,5 +217,9 @@ class CandidateTextWrapTest(private val wordJoiner: Boolean) {
         assertTrue("first candidate $first below the list top $list", first.top >= list.top)
         assertTrue("first candidate $first above the next total time $next", first.bottom <= next.top)
         assertTrue("next total time $next inside the screen $screen", next.bottom <= screen.bottom)
+        if (departure != null) {
+            val notice = compose.onNodeWithText("경로는 지금 기준 · 햇빛은 12월 30일 10:33 기준", useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue("notice $notice between the list top $list and the first candidate $first", notice.top >= list.top && notice.bottom <= first.top)
+        }
     }
 }

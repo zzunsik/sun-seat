@@ -32,6 +32,7 @@ class FastestBadgeTest {
     @get:Rule val compose = createComposeRule()
 
     private var badgeOnPlainRow = Color.Unspecified
+    private var badgeOnSelectedRow = Color.Unspecified
     private var selectedRow = Color.Unspecified
     private var textColor = Color.Unspecified
 
@@ -41,6 +42,7 @@ class FastestBadgeTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 SunSeatTheme(darkTheme = dark) {
                     badgeOnPlainRow = SunSeatTheme.scheme.surfaceContainerHigh
+                    badgeOnSelectedRow = SunSeatTheme.scheme.surface
                     selectedRow = SunSeatTheme.route.selectionContainer
                     textColor = SunSeatTheme.scheme.onSurface
                     CandidateCard(item, selected, CandidatesFixtures.transitRequest, {}, {})
@@ -101,6 +103,7 @@ class FastestBadgeTest {
         show(selected = true, dark = dark)
         val (badge, row) = badgeAndRowColors()
         assertEquals("Row background", selectedRow, row)
+        assertEquals("Badge surface on the selected row", badgeOnSelectedRow, badge)
         assertNotEquals("Badge surface differs from the selected row", row, badge)
         assertTrue("Text contrast ${contrast(textColor, badge)}", contrast(textColor, badge) >= 4.5f)
     }
