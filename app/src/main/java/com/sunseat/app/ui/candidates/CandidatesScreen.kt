@@ -77,6 +77,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.sunseat.app.ui.input.NeutralTabs
 import com.sunseat.app.ui.components.CategoryTab
 import com.sunseat.app.ui.components.CategoryTabs
+import com.sunseat.app.ui.components.DialogBody
 import com.sunseat.app.ui.input.TimeSheet
 import com.sunseat.app.ui.input.scheduleLabel
 import com.sunseat.app.data.route.TransitRouteType
@@ -666,8 +667,8 @@ private fun WalkScopeButton(notice: String) {
     if (showScope) AlertDialog(
         onDismissRequest = { showScope = false },
         title = { Text(stringResource(R.string.candidates_scope_action)) },
-        // 본문은 어절 사이에서만 줄을 바꾸고, 대화상자 높이를 넘으면 본문만 스크롤한다(DESIGN 4.4, #346).
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        // 본문은 어절 사이에서만 줄을 바꾸고, 대화상자 높이를 넘으면 본문만 스크롤한다(DESIGN 4.4, #346, #349).
+        text = { DialogBody("walk_scope_body", verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
             val style = LocalTextStyle.current.bodyByWords()
             WordText(notice, style = style)
             WordText(stringResource(R.string.candidates_scope_detail), style = style)
