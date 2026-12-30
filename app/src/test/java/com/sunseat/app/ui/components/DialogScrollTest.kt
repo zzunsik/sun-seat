@@ -1,6 +1,7 @@
 package com.sunseat.app.ui.components
 
 import android.app.Application
+import android.graphics.BitmapFactory
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Rect
@@ -27,6 +28,10 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziTaskType
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.sunseat.app.data.routes.RemovedSavedRoute
 import com.sunseat.app.data.routes.SaveRouteResult
 import com.sunseat.app.data.routes.SavedPlace
@@ -49,12 +54,14 @@ import com.sunseat.app.ui.theme.SunSeatTheme
 import com.sunseat.app.ui.update.UpdateDialog
 import com.sunseat.app.ui.update.WhatsNewDialog
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -66,12 +73,13 @@ import org.robolectric.annotation.GraphicsMode
  * 넘치지 않으면 표시도 추가 포커스도 없다.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
-@OptIn(ExperimentalTestApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalTestApi::class, ExperimentalRoborazziApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class, sdk = [36], qualifiers = "w640dp-h320dp-xxhdpi")
 class DialogScrollTest(wordJoiner: Boolean) {
     @get:Rule val compose = createComposeRule()
     @get:Rule val joiner = WordJoinerRule(wordJoiner)
+    @get:Rule val temporary = TemporaryFolder()
 
     companion object {
         @JvmStatic
@@ -298,6 +306,21 @@ class DialogScrollTest(wordJoiner: Boolean) {
     @Test fun saveNotice15() = assertSaveNotice(1.5f)
     @Test fun saveNotice20() = assertSaveNotice(2f)
 
+    @Test fun saveNoticeArrowKeysReadToTheEndThenReachTheButton() {
+        useKeyboard()
+        lateinit var save: () -> Unit
+        render(2f) { save = rememberSaveRoute(SavingRoutes(), emptyList(), SavedRouteDraft(name, origin, destination, TravelMode.TRANSIT, SunGoal.AVOID)).onClick }
+        compose.runOnIdle { save() }
+        compose.waitForIdle()
+        enterDialog()
+        assertTrue("the button has the focus first", isFocused("확인"))
+        press(Key.DirectionUp)
+        assertTrue("the arrow goes up into the body", !isFocused("확인"))
+        assertEveryLineIsSeen(listOf(savedBody), "saved arrows") { if (cues().fetchSemanticsNodes().isNotEmpty()) press(Key.DirectionDown) }
+        press(Key.DirectionDown)
+        assertTrue("the arrow leaves the body for the button at the end", isFocused("확인"))
+    }
+
     // --- 새 버전 ---
 
     private fun assertUpdate(scale: Float, skippable: Boolean = true) {
@@ -330,14 +353,108 @@ class DialogScrollTest(wordJoiner: Boolean) {
     @Test fun updateKeysReadTheBodyAndReachEveryButton() {
         useKeyboard()
         render(2f) { UpdateDialog("0.2.10", onDownload = {}, onOpen = {}, onDismiss = {}, onSkip = {}) }
-        assertEveryLineIsSeen(listOf(UPDATE_TEXT, UPDATE_SKIP), "update keys") { press(Key.DirectionDown) }
+        assertEveryLineIsSeen(listOf(UPDATE_TEXT, UPDATE_SKIP), "update keys") { downWhileMoreIsBelow("update keys") }
         press(Key.MoveHome)
         val stops = mutableListOf<String>()
         for (i in 0 until 12) {
-            listOf(DOWNLOAD, OPEN, SKIP, CLOSE).firstOrNull { isFocused(it) }?.let { if (it !in stops) stops += it }
+            focusedButton()?.let { if (it !in stops) stops += it }
             press(Key.Tab)
         }
-        assertEquals("Tab passes every button in order", listOf(DOWNLOAD, OPEN, SKIP, CLOSE), stops.sortedBy { listOf(DOWNLOAD, OPEN, SKIP, CLOSE).indexOf(it) })
+        assertEquals("Tab passes every button in order", updateButtons, stops.toList())
+    }
+
+    private val updateButtons = listOf(DOWNLOAD, OPEN, SKIP, CLOSE)
+    private fun focusedButton() = updateButtons.firstOrNull { isFocused(it) }
+
+    /** 끝에 닿기 전까지만 아래 방향키를 누른다. 끝에서 더 누르면 포커스가 버튼으로 간다. */
+    private fun downWhileMoreIsBelow(what: String) {
+        if (cues().fetchSemanticsNodes().isEmpty()) return
+        press(Key.DirectionDown)
+        assertEquals("$what: the focus stays in the body while it scrolls", null, focusedButton())
+    }
+
+    private fun assertFocusedInFull(text: String, what: String) {
+        assertEquals("$what: the focused button", text, focusedButton())
+        val node = button(text).fetchSemanticsNode()
+        assertTrue("$what: '$text' is shown in full, ${node.boundsInRoot} of ${node.size}", node.boundsInRoot.height >= node.size.height - 1f && node.size.height > 0)
+    }
+
+    /** 방향키만으로 본문을 끝까지 읽고 네 버튼을 오간 뒤 본문을 처음까지 다시 읽는다. */
+    private fun assertUpdateArrows(scale: Float) {
+        val what = "update arrows ${scale}x"
+        useKeyboard()
+        render(scale) { UpdateDialog("0.2.10", onDownload = {}, onOpen = {}, onDismiss = {}, onSkip = {}) }
+        cues().assertCountEquals(1)
+        assertEveryLineIsSeen(listOf(UPDATE_TEXT, UPDATE_SKIP), what) { downWhileMoreIsBelow(what) }
+        cues().assertCountEquals(0)
+        updateButtons.forEach { press(Key.DirectionDown); assertFocusedInFull(it, what) }
+        press(Key.DirectionDown)
+        assertFocusedInFull(CLOSE, "$what past the last button")
+        updateButtons.reversed().drop(1).forEach { press(Key.DirectionUp); assertFocusedInFull(it, "$what back") }
+        press(Key.DirectionUp)
+        assertEquals("$what: the arrow goes from the first button up into the body", null, focusedButton())
+        assertEveryLineIsSeen(listOf(UPDATE_TEXT, UPDATE_SKIP), "$what again") { press(Key.DirectionUp) }
+        assertEquals("$what: the body is back at the start", 0f, scrollValue())
+    }
+
+    @Test fun updateArrows10() = assertUpdateArrows(1f)
+    @Test fun updateArrows20() = assertUpdateArrows(2f)
+    /** 세로에서 넘치는 낮은 창. 320×640dp는 2배도 다 들어가므로 아래 테스트가 본다. */
+    @Test @Config(qualifiers = "w320dp-h480dp-xxhdpi")
+    fun updateArrowsShortPortrait20() = assertUpdateArrows(2f)
+
+    @Test @Config(qualifiers = "w320dp-h640dp-xxhdpi")
+    fun updateArrowsSmallPortrait20() = assertArrowsWhenItFits()
+    @Test @Config(qualifiers = "w320dp-h592dp-xxhdpi")
+    fun updateArrowsSmallPortraitWithSystemBars20() = assertArrowsWhenItFits()
+
+    /** 다 들어가면 방향키는 버튼 사이만 오간다. */
+    private fun assertArrowsWhenItFits() {
+        useKeyboard()
+        render(2f) { UpdateDialog("0.2.10", onDownload = {}, onOpen = {}, onDismiss = {}, onSkip = {}) }
+        cues().assertCountEquals(0)
+        enterDialog()
+        assertFocusedInFull(DOWNLOAD, "fits")
+        updateButtons.drop(1).forEach { press(Key.DirectionDown); assertFocusedInFull(it, "fits down") }
+        updateButtons.reversed().drop(1).forEach { press(Key.DirectionUp); assertFocusedInFull(it, "fits up") }
+        press(Key.DirectionUp)
+        assertFocusedInFull(DOWNLOAD, "fits past the first button")
+    }
+
+    /** 키보드로 본문에 들어가면 포커스 표시가 그려지고, 나오면 사라진다. */
+    @Test @Config(qualifiers = "w320dp-h592dp-xxhdpi")
+    fun bodyShowsItsKeyboardFocus() {
+        useKeyboard()
+        openScope(2f)
+        val before = bodyBackground()
+        enterBody()
+        assertTrue("the focused body looks different from $before", bodyBackground() != before)
+        press(Key.Tab)
+        assertTrue("the button has the focus again", isFocused(CLOSE))
+        assertEquals("the focus mark goes away", before, bodyBackground())
+    }
+
+    /** 터치 모드에서는 누르거나 창이 포커스를 옮겨도 본문이 포커스를 받지 않는다. 받으면 표시가 그려지고 방향키로 밀린다. */
+    @Test @Config(qualifiers = "w320dp-h592dp-xxhdpi")
+    fun bodyTakesNoFocusInTouchMode() {
+        openScope(2f)
+        val before = bodyBackground()
+        scrollers().onFirst().performTouchInput { click() }
+        press(Key.Tab)
+        assertEquals("no focus mark", before, bodyBackground())
+        press(Key.DirectionDown)
+        assertEquals("the arrow does not scroll the body", 0f, scrollValue())
+    }
+
+    /** 본문 왼쪽 위 모서리의 바탕색. 글자는 줄 높이 안쪽에 있어 이 자리에 닿지 않는다. */
+    private fun bodyBackground(): Int {
+        val file = File(temporary.root, "dialog.png")
+        captureScreenRoboImage(file.absolutePath, roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+        val screen = BitmapFactory.decodeFile(file.absolutePath)
+        // 대화상자 창은 화면 가운데에 놓인다. Robolectric은 창 위치를 알려 주지 않으므로 창 크기로 왼쪽 위를 구한다.
+        val window = compose.onNode(isDialog()).fetchSemanticsNode().size
+        val body = scrollers().onFirst().fetchSemanticsNode().boundsInRoot
+        return screen.getPixel(((screen.width - window.width) / 2f + body.left + 2f).toInt(), ((screen.height - window.height) / 2f + body.top + 2f).toInt())
     }
 
     @Test @Config(qualifiers = "w411dp-h891dp-xxhdpi")
