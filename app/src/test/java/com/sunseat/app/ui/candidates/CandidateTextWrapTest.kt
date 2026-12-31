@@ -85,6 +85,9 @@ class CandidateTextWrapTest(private val wordJoiner: Boolean) {
 
     private var scale by mutableFloatStateOf(1.5f)
 
+    /** 화면의 "지금". 실제 날짜에 따라 출발 시각 글이 달라지지 않게 고정한다. 출발일과 같은 날이라 "오늘"로 나온다(#360). */
+    private val now = LocalDateTime.of(2026, 12, 30, 9, 0)
+
     private lateinit var view: View
 
     private fun content(content: @Composable () -> Unit) {
@@ -110,7 +113,7 @@ class CandidateTextWrapTest(private val wordJoiner: Boolean) {
         content {
             sheet = rememberBottomSheetScaffoldState()
             scope = rememberCoroutineScope()
-            CandidatesScreen(request, CandidatesState.Options(items), CandidatesActions(), animateLoader = false, scaffoldState = sheet)
+            CandidatesScreen(request, CandidatesState.Options(items), CandidatesActions(), animateLoader = false, now = now, scaffoldState = sheet)
         }
         compose.runOnIdle { scope.launch { sheet.bottomSheetState.expand() } }
         compose.mainClock.advanceTimeBy(5000)
@@ -310,7 +313,7 @@ class CandidateTextWrapTest(private val wordJoiner: Boolean) {
         content {
             Box(Modifier.width(width.dp)) {
                 CandidatesScreen(CandidatesFixtures.transitRequest.copy(departure = LocalDateTime.of(2026, 12, 30, 10, 33)),
-                    CandidatesState.Options(items(), sort = CandidateSort.SUN), CandidatesActions(), animateLoader = false)
+                    CandidatesState.Options(items(), sort = CandidateSort.SUN), CandidatesActions(), animateLoader = false, now = now)
             }
         }
         val gaps = (320..360).mapNotNull {
@@ -330,7 +333,7 @@ class CandidateTextWrapTest(private val wordJoiner: Boolean) {
     fun scopeNoticeStaysInTheListWhenTheSortNameIsLong() {
         content {
             CandidatesScreen(CandidatesFixtures.transitRequest.copy(departure = LocalDateTime.of(2026, 12, 30, 10, 33)),
-                CandidatesState.Options(items(), sort = CandidateSort.SUN), CandidatesActions(), animateLoader = false)
+                CandidatesState.Options(items(), sort = CandidateSort.SUN), CandidatesActions(), animateLoader = false, now = now)
         }
         assertScopeInList()
         assertEquals("sort name on one line", 1, compose.onNodeWithText("햇빛 적은 순", useUnmergedTree = true).wordLayout("햇빛 적은 순").lineCount)

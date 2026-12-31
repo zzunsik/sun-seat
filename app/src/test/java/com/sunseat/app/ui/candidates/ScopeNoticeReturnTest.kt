@@ -63,6 +63,8 @@ import org.robolectric.annotation.GraphicsMode
 class ScopeNoticeReturnTest {
     @get:Rule val compose = createComposeRule(effectContext = object : androidx.compose.ui.MotionDurationScale { override val scaleFactor = 0f })
 
+    /** 화면의 "지금". 실제 날짜에 따라 출발 시각 글이 달라지지 않게 고정한다. 출발일과 같은 날이라 "오늘"로 나온다(#360). */
+    private val now = LocalDateTime.of(2026, 12, 30, 9, 0)
     private var scale by mutableFloatStateOf(1.5f)
     private var frame by mutableStateOf(320 to 640)
     private var request by mutableStateOf(CandidatesFixtures.transitRequest.copy(departure = LocalDateTime.of(2026, 12, 30, 10, 33)))
@@ -90,7 +92,7 @@ class ScopeNoticeReturnTest {
                         onHighlight = { state = state.copy(selectedId = it.id) },
                         onSort = { state = state.copy(sort = it) },
                         onCategory = { state = state.copy(category = it) },
-                    ), animateLoader = false, scaffoldState = sheet)
+                    ), animateLoader = false, now = now, scaffoldState = sheet)
                 }
             }
         }

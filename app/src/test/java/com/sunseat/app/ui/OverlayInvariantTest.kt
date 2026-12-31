@@ -75,6 +75,9 @@ class OverlayInvariantTest {
         settle()
     }
 
+    /** 화면의 "지금". 실제 날짜에 따라 출발 시각 글이 달라지지 않게 고정한다. 이틀 전이라 "오늘"·"내일"이 아닌 "11월 16일"로 나온다(#360). */
+    private val now = java.time.LocalDateTime.of(2026, 11, 14, 9, 0)
+
     private val input = InputUiState(
         origin = Endpoint(NamedPlace("서울역", LatLng(37.55, 126.97))),
         destination = Endpoint(NamedPlace("강남역", LatLng(37.50, 127.03))),
@@ -84,7 +87,7 @@ class OverlayInvariantTest {
     private val pin = LatLng(37.56, 126.98)
 
     private fun inputScreen(fontScale: Float = 1f, bars: Boolean = false) {
-        render(fontScale, bars) { InputScreen(input, InputActions()) }
+        render(fontScale, bars) { InputScreen(input, InputActions(), now = now) }
         compose.assertNoTextUnderOverlays()
     }
 
