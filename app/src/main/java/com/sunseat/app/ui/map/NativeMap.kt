@@ -147,6 +147,8 @@ private const val MAX_WALK_DOTS = 150
 private const val DOT_STUB = 0.2
 private const val LOG_TAG = "SunSeatMapCamera"
 private const val LOG_DELAY_MS = 400L
+/** #353: 카메라가 도착하기를 기다리며 로그를 다시 남기는 최대 횟수(약 40초). */
+private const val LOG_RETRIES = 100
 private const val SCALE_PROBE_PX = 100
 
 private data class MapMetrics(
@@ -320,7 +322,11 @@ private class MapSession(context: Context, private val ink: Int, private val sur
         scale?.let { scale ->
             val input = CameraInput(viewport, scale, footprints, state.fitTarget, fitGap(viewport, metrics.inset, metrics.edge, metrics.marker + metrics.textPadding), currentCamera(target),
                 footprintsAt = state.layoutFootprints(markSizes(), scale), minZoom = minZoom(target))
-            fitPolicy.update(state, input)?.let { move -> target.moveCamera(CameraUpdateFactory.newCenterPosition(move.center.sdk(), move.zoom)) }
+            fitPolicy.update(state, input)?.let { move ->
+                target.moveCamera(CameraUpdateFactory.newCenterPosition(move.center.sdk(), move.zoom))
+                // #353: 이미 그 카메라에 있으면 SDK가 이동 끝을 알리지 않아, 맞춤 대상만 바뀐 줄이 로그에 남지 않는다.
+                scheduleLog()
+            }
         }
         reportStatus()
         placeLogo(target, viewport)
@@ -472,14 +478,19 @@ private class MapSession(context: Context, private val ink: Int, private val sur
     }
 
     private val logRunnable = Runnable { logFootprints() }
+    private var logRetries = 0
+    private var lastLog: String? = null
     private fun scheduleLog() {
         if (!BuildConfig.DEBUG) return
+        logRetries = LOG_RETRIES; lastLog = null
         view.removeCallbacks(logRunnable)
         view.postDelayed(logRunnable, LOG_DELAY_MS)
     }
 
     /**
      * debug 빌드 점검용(실기기 점검 스크립트, #169): 정책의 보이는 영역과 SDK 투영으로 잰 발자국 상자(px, 지도 뷰 기준)를 logcat 한 줄로 남긴다. 좌표는 남기지 않는다.
+     * `settled`는 정책이 요청한 카메라에 SDK 카메라가 도착했는지다([MapFitPolicy.settled]). `mode`는 정책의 값이라 카메라가 옮겨지기 전에도 `Fitted`이고,
+     * 그때의 `route`·`marks`는 옮기기 전 카메라로 잰 값이다(#353). 이동 끝 알림이 늦거나 오지 않아도 도착한 줄이 남게, 도착할 때까지 [LOG_DELAY_MS]마다 다시 보고 바뀐 줄만 적는다.
      * `route`는 경로 좌표의 외곽 상자, `marks`는 출발·도착 표식과 정류장(이름표 포함) 상자다.
      */
     private fun logFootprints() {
@@ -495,7 +506,10 @@ private class MapSession(context: Context, private val ink: Int, private val sur
         val marks = footprints.filter { it.box != ScreenBox.Point }.mapNotNull(::screen).joinToString(";") { it.text() }
         val mode = fitPolicy.mode.let { if (it is CameraMode.Fitted) "Fitted(${it.target})" else it.toString() }
         val visible = ScreenBox(viewport.visibleLeft, viewport.visibleTop, viewport.visibleRight, viewport.visibleBottom).text()
-        android.util.Log.d(LOG_TAG, "mode=$mode zoom=${target.cameraPosition?.zoomLevel} minZoom=${target.minZoomLevel}/${target.cameraMinLevel} view=${viewport.width.toInt()}x${viewport.height.toInt()} visible=$visible route=$route marks=$marks")
+        val settled = fitPolicy.settled(currentCamera(target), measureScale(target))
+        val line = "mode=$mode zoom=${target.cameraPosition?.zoomLevel} minZoom=${target.minZoomLevel}/${target.cameraMinLevel} view=${viewport.width.toInt()}x${viewport.height.toInt()} visible=$visible settled=$settled route=$route marks=$marks"
+        if (line != lastLog) { lastLog = line; android.util.Log.d(LOG_TAG, line) }
+        if (!settled && logRetries-- > 0) view.postDelayed(logRunnable, LOG_DELAY_MS)
     }
 
     /** 현재 위치 원·차량 화살표와 짧은 해 방향 선. */

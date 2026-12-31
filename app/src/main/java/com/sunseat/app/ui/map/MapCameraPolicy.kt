@@ -82,6 +82,17 @@ internal fun CameraPosition.fromScreen(x: Float, y: Float, width: Float, height:
     return LatLng(Mercator.latitude(Mercator.y(center.latitude) + (y - height / 2) / s), Mercator.longitude(Mercator.x(center.longitude) + (x - width / 2) / s))
 }
 
+/** 도착으로 보는 카메라 가운데의 차이(px). SDK가 좌표를 돌려줄 때의 반올림만 넘긴다. */
+private const val ARRIVED_PX = 1.0
+
+/** 카메라 [this]가 요청한 카메라 [target]에 와 있는가: 줌이 같고 가운데가 화면에서 [ARRIVED_PX] 안이다(#353). */
+internal fun CameraPosition.arrivedAt(target: CameraPosition, scale: MapScale): Boolean {
+    val s = scale.worldPx(zoom)
+    return zoom == target.zoom &&
+        kotlin.math.abs(Mercator.x(center.longitude) - Mercator.x(target.center.longitude)) * s <= ARRIVED_PX &&
+        kotlin.math.abs(Mercator.y(center.latitude) - Mercator.y(target.center.latitude)) * s <= ARRIVED_PX
+}
+
 /** 발자국의 화면 상자(px, 뷰 기준). */
 internal fun CameraPosition.screenBox(footprint: Footprint, width: Float, height: Float, scale: MapScale): ScreenBox {
     val (x, y) = toScreen(footprint.at, width, height, scale)
