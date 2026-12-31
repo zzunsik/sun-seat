@@ -275,13 +275,14 @@ fun travelModeLabel(mode: TravelMode): String = stringResource(when (mode) {
  *
  * #283: 출발지가 "→"와 함께 한 줄에 들어가면 "출발 → 도착"을 이어 2줄까지 줄바꿈하고 말줄임한다. 들어가지 않으면
  * 첫 줄에 출발지, 둘째 줄에 "→ 도착지"를 두고 각각 한 줄로 말줄임한다(출발지가 길어도 도착지가 보인다). 판단은 실제 폭으로 잰다.
+ * [subtitle]이 없으면 이름 줄만 그린다(후보 축약 여정 바가 조건 줄을 따로 놓을 때, #362).
  * 낭독 글은 어느 쪽이든 "출발 → 도착" 한 문장이다. [onNamesTruncated]는 이 배치에서 이름이 잘렸는지를 측정 중에 알린다.
  */
 @Composable
 fun JourneySummary(
     origin: String,
     destination: String,
-    subtitle: String,
+    subtitle: String?,
     modifier: Modifier = Modifier,
     onNamesTruncated: ((Boolean) -> Unit)? = null,
 ) {
@@ -311,7 +312,7 @@ fun JourneySummary(
                 ) { _, _ -> layout(maxOf(first.size.width, second.size.width), title.height) {} }
             }
             // #318: 조건 줄도 어절 사이에서만 꺾는다. 줄 수를 제한하지 않아 말줄임은 없고, 위 이름 줄처럼 앞줄부터 채운다.
-            WordText(subtitle, style = MaterialTheme.typography.bodySmall.ellipsizedByWords(), color = scheme.onSurfaceVariant)
+            if (subtitle != null) WordText(subtitle, style = MaterialTheme.typography.bodySmall.ellipsizedByWords(), color = scheme.onSurfaceVariant)
         }
     }
 }

@@ -86,7 +86,7 @@ class CandidateTextWrapTest(private val wordJoiner: Boolean) {
     private var scale by mutableFloatStateOf(1.5f)
 
     /** 화면의 "지금". 실제 날짜에 따라 출발 시각 글이 달라지지 않게 고정한다. 출발일과 같은 날이라 "오늘"로 나온다(#360). */
-    private val now = LocalDateTime.of(2026, 12, 30, 9, 0)
+    private var now = LocalDateTime.of(2026, 12, 30, 9, 0)
 
     private lateinit var view: View
 
@@ -250,6 +250,22 @@ class CandidateTextWrapTest(private val wordJoiner: Boolean) {
     @Test @Config(qualifiers = "w320dp-h640dp-xxhdpi")
     fun oneCandidateAndNextTotalTimeStayVisibleWithDeparture() =
         assertOneCandidateAndNextTotalTime(departure = LocalDateTime.of(2026, 12, 30, 10, 33))
+
+    /** 내일 출발은 "오늘"처럼 조건 줄이 한 줄이다. */
+    @Test @Config(qualifiers = "w320dp-h640dp-xxhdpi")
+    fun oneCandidateAndNextTotalTimeStayVisibleTomorrow() {
+        now = LocalDateTime.of(2026, 12, 29, 9, 0)
+        assertOneCandidateAndNextTotalTime(departure = LocalDateTime.of(2026, 12, 30, 10, 33))
+        compose.onNodeWithText("대중교통 · 내일 10:33 출발", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /** 모레 이후 출발이면 축약 여정 바의 날짜가 "12월 30일"로 길어진다(#362). */
+    @Test @Config(qualifiers = "w320dp-h640dp-xxhdpi")
+    fun oneCandidateAndNextTotalTimeStayVisibleWithLongDate() {
+        now = LocalDateTime.of(2026, 12, 28, 9, 0)
+        assertOneCandidateAndNextTotalTime(departure = LocalDateTime.of(2026, 12, 30, 10, 33))
+        compose.onNodeWithText("대중교통 · 12월 30일 10:33 출발", useUnmergedTree = true).assertIsDisplayed()
+    }
 
     private fun assertOneCandidateAndNextTotalTime(departure: LocalDateTime?) {
         showList(CandidatesFixtures.transitRequest.copy(departure = departure), items())

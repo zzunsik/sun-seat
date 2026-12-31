@@ -214,6 +214,12 @@ class CandidatesScreenshotTest {
     @Test @Config(qualifiers = "w320dp-h640dp-xxhdpi")
     fun timeBasisSmallLargeText() = timeBasis(false, "candidates_time_basis_small_large_text", 1.5f)
 
+    /** #362: 완전 확장에서 날짜가 길면 축약 여정 바의 조건 줄이 뒤로 버튼 아래 가로 전체로 내려간다. */
+    @Test @Config(qualifiers = "w320dp-h640dp-xxhdpi")
+    fun expandedLongDateSmallLargeText() = expanded(false, "candidates_expanded_long_date_small_large_text", laterDeparture, 1.5f)
+    @Test @Config(qualifiers = "w320dp-h640dp-xxhdpi")
+    fun expandedLongDateSmallLargeTextDark() = expanded(true, "candidates_expanded_long_date_small_large_text_dark", laterDeparture, 1.5f)
+
     /** #82: 작은 화면·큰 글자에서도 범주 이름과 개수를 줄이지 않고, 넘치면 가로로 넘기며 고른 탭을 보이는 곳에 둔다. */
     @Test @Config(qualifiers = "w320dp-h640dp-xxhdpi")
     fun categoryTabsSmallLargeText() {
