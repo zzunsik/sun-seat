@@ -67,6 +67,8 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
@@ -580,17 +582,45 @@ private fun SortDropdown(current: CandidateSort, goal: SunGoal, onSort: (Candida
  */
 @Composable
 private fun JourneyBar(request: TripRequest, now: java.time.LocalDateTime, onBack: () -> Unit, modifier: Modifier = Modifier, backLabel: String = stringResource(R.string.common_back), onExpand: (() -> Unit)?) {
-    val mode = com.sunseat.app.ui.input.travelModeLabel(request.mode)
-    Row(modifier.fillMaxWidth().statusBarsPadding().heightIn(min = Sizes.journeyBar).padding(horizontal = Spacing.s), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_ms_arrow_back), backLabel) }
-        val expandLabel = stringResource(R.string.candidates_journey_expand)
-        com.sunseat.app.ui.input.JourneySummary(
-            request.origin.name, request.destination.name, "$mode · ${scheduleLabel(request.departure, now)}",
-            Modifier.weight(1f).heightIn(min = Spacing.touch).testTag("candidates_journey_bar")
-                .then(if (onExpand != null) Modifier.clickable(role = Role.Button, onClickLabel = expandLabel, onClick = onExpand) else Modifier)
-                .padding(horizontal = Spacing.s, vertical = Spacing.xs),
-        )
+    val condition = "${com.sunseat.app.ui.input.travelModeLabel(request.mode)} · ${scheduleLabel(request.departure, now)}"
+    val expandLabel = stringResource(R.string.candidates_journey_expand)
+    val tap = if (onExpand != null) Modifier.clickable(role = Role.Button, onClickLabel = expandLabel, onClick = onExpand) else Modifier
+    val back: @Composable (Modifier) -> Unit = { IconButton(onClick = onBack, modifier = it) { Icon(painterResource(R.drawable.ic_ms_arrow_back), backLabel) } }
+    BoxWithConstraints(modifier.fillMaxWidth().statusBarsPadding().semantics { isTraversalGroup = true }) {
+        if (conditionNeedsFullWidth(maxWidth, condition)) {
+            // 누르는 영역은 두 줄 전체이고 뒤로 버튼은 그 위에 놓인다. 화면 읽기는 지금처럼 뒤로 → 여정 순서로 읽는다.
+            Column(Modifier.fillMaxWidth().heightIn(min = Sizes.journeyBar).semantics { traversalIndex = 1f }.testTag("candidates_journey_bar").then(tap)) {
+                com.sunseat.app.ui.input.JourneySummary(request.origin.name, request.destination.name, subtitle = null,
+                    Modifier.fillMaxWidth().heightIn(min = Spacing.touch).padding(start = JourneyTextStart, end = Spacing.screen))
+                WordText(condition, modifier = Modifier.padding(horizontal = Spacing.screen),
+                    style = MaterialTheme.typography.bodySmall.ellipsizedByWords(), color = SunSeatTheme.scheme.onSurfaceVariant)
+            }
+            back(Modifier.padding(start = Spacing.s))
+        } else Row(Modifier.fillMaxWidth().heightIn(min = Sizes.journeyBar).padding(horizontal = Spacing.s), verticalAlignment = Alignment.CenterVertically) {
+            back(Modifier)
+            com.sunseat.app.ui.input.JourneySummary(
+                request.origin.name, request.destination.name, condition,
+                Modifier.weight(1f).heightIn(min = Spacing.touch).testTag("candidates_journey_bar").then(tap)
+                    .padding(horizontal = Spacing.s, vertical = Spacing.xs),
+            )
+        }
     }
+}
+
+/** 축약 여정 바에서 뒤로 버튼 오른쪽 글이 시작하는 자리: 바 여백 + 버튼 + 글 여백. */
+private val JourneyTextStart = Spacing.s + Spacing.touch + Spacing.s
+
+/**
+ * 축약 여정 바의 조건 줄을 뒤로 버튼 아래 가로 전체로 내릴지(#362, docs/DESIGN.md 5.1).
+ * 좁은 화면·큰 글자에서 날짜가 길면("12월 30일") 조건 줄이 버튼 옆에서 두 줄이 되어 목록이 밀리고 다음 후보의 총시간이 가려진다.
+ * 내려서 한 줄이 될 때만 내린다. 내려도 두 줄이면 바가 오히려 높아지므로 버튼 옆에 둔다. 실제 글 폭으로 정한다(4.4).
+ */
+@Composable
+private fun conditionNeedsFullWidth(width: Dp, condition: String): Boolean {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.bodySmall.ellipsizedByWords()
+    val needed = with(LocalDensity.current) { measurer.measureWords(condition, style, softWrap = false).size.width.toDp() }
+    return needed > width - JourneyTextStart - Spacing.screen && needed <= width - Spacing.screen * 2
 }
 
 @Composable

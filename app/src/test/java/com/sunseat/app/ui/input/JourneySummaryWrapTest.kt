@@ -582,6 +582,9 @@ class JourneySummaryWrapTest(private val wordJoiner: Boolean) {
     private val longDeparture = LocalDateTime.of(2026, 11, 26, 23, 30)
     private val longCondition = "대중교통 · 11월 26일 23:30 출발"
 
+    /** 320dp에서 긴 날짜가 가로 전체를 써도 두 줄이 되는 글자 크기. 1.5배는 뒤로 버튼 아래 한 줄이라(#362, `LongDateJourneyBarTest`) 바가 높아지지 않는다. */
+    private val wrappingScale = 1.7f
+
     private fun box(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
     /** 조건 줄이 축약 여정 바 안에 다 들어 있다(바 높이가 줄 수만큼 늘어난다). */
@@ -594,7 +597,7 @@ class JourneySummaryWrapTest(private val wordJoiner: Boolean) {
     // 조건 줄이 두 줄이 되어 바가 높아져도 완전히 펼친 목록 시트는 바 아래에서 시작한다.
     // 시트의 위끝은 손잡이의 위끝이다. candidates_sheet는 손잡이 아래 내용이라 그것만 보면 손잡이가 바를 덮어도 모른다.
     @Test fun expandedSheetStaysBelowTheTallerJourneyBar() {
-        candidates(preview = false, departure = longDeparture)
+        candidates(preview = false, fontScale = wrappingScale, departure = longDeparture)
         val layout = conditionLayout("candidates_journey_bar", longCondition)
         assertConditionWholeWords("expanded 320dp 1.5x", layout)
         assertEquals(layout.lines().toString(), 2, layout.lineCount)
@@ -608,7 +611,7 @@ class JourneySummaryWrapTest(private val wordJoiner: Boolean) {
 
     // 미리보기: 바 → 지도 띠 → 시트 순서로 겹치지 않고, 지도 띠가 남는다.
     @Test fun previewMapStripStaysBetweenTheTallerBarAndTheSheet() {
-        candidates(preview = true, departure = longDeparture)
+        candidates(preview = true, fontScale = wrappingScale, departure = longDeparture)
         val layout = conditionLayout("candidates_journey_bar", longCondition)
         assertConditionWholeWords("preview 320dp 1.5x", layout)
         assertEquals(layout.lines().toString(), 2, layout.lineCount)
