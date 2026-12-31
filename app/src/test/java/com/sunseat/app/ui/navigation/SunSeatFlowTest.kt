@@ -316,6 +316,8 @@ class SunSeatFlowTest {
         clickText(ORIGIN)
         compose.onNode(hasSetTextAction()).performTextReplacement("")
         // Recent places are local, even when used from the candidates editor.
+        // 최근 장소는 저장소에서 늦게 올 수 있다(#371).
+        compose.waitUntil(10_000) { compose.onAllNodes(hasClickAction() and hasText(ORIGIN)).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasClickAction() and hasText(ORIGIN)).tap()
         assertEquals(1, graph.server.transitRequests)
         compose.onNodeWithContentDescription(text(R.string.input_swap)).tap()
@@ -338,6 +340,8 @@ class SunSeatFlowTest {
         runBlocking { graph.favorites.put(alternate, FavoriteKind.HOME) }
         clickText(DESTINATION)
         compose.onNode(hasSetTextAction() and hasText(DESTINATION)).assertExists()
+        // 저장한 즐겨찾기가 화면에 나온 뒤에 누른다(#371).
+        compose.waitUntil(10_000) { compose.onAllNodes(hasClickAction() and hasText(text(R.string.favorites_home))).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(hasClickAction() and hasText(text(R.string.favorites_home)))[0].tap()
         compose.waitUntil(10_000) { graph.server.transitRequests == 2 }
         waitForText("30분")
