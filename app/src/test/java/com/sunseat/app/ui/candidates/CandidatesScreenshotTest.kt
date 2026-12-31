@@ -38,6 +38,9 @@ class CandidatesScreenshotTest {
     @get:Rule
     val compose = createComposeRule(effectContext = object : androidx.compose.ui.MotionDurationScale { override val scaleFactor = 0f })
 
+    /** 화면의 "지금". 실제 날짜에 따라 출발 시각 글이 달라지지 않게 고정한다. 이틀 전이라 "오늘"·"내일"이 아닌 "11월 16일"로 나온다(#360). */
+    private val now = java.time.LocalDateTime.of(2026, 11, 14, 9, 0)
+
     private val list = CandidatesState.Options(options.toUi(java.time.LocalDateTime.of(2026, 11, 15, 9, 0)).map { item ->
         val route = item.chosen.route.copy(legs = item.chosen.route.legs.map { it.copy(groundLevel = com.sunseat.app.domain.GroundLevel.ABOVE) })
         val result = com.sunseat.app.domain.TripAdvisor(com.sunseat.app.domain.ExposureAnalyzer { _, _, _ -> com.sunseat.app.domain.SunPosition(90.0, 15.0) })
@@ -61,7 +64,7 @@ class CandidatesScreenshotTest {
             androidx.compose.runtime.CompositionLocalProvider(com.sunseat.app.ui.map.LocalMapRenderer provides com.sunseat.app.ui.map.MapRenderer.PREVIEW) {
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, fontScale)) {
-                    SunSeatTheme(darkTheme = dark) { CandidatesScreen(request, current, CandidatesActions(onHighlight = { current = (current as CandidatesState.Options).copy(selectedId = it.id) }), animateLoader = false, scaffoldState = sheet) }
+                    SunSeatTheme(darkTheme = dark) { CandidatesScreen(request, current, CandidatesActions(onHighlight = { current = (current as CandidatesState.Options).copy(selectedId = it.id) }), animateLoader = false, now = now, scaffoldState = sheet) }
                 }
             }
         }
