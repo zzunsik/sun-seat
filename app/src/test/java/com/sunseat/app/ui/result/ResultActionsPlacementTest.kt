@@ -16,6 +16,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalDensity
@@ -29,6 +30,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
@@ -100,6 +102,7 @@ class ResultActionsPlacementTest {
     private var frame by mutableStateOf<DpSize?>(null)
     private var shownResult by mutableStateOf<TripResult?>(null)
     private lateinit var focusManager: FocusManager
+    private lateinit var composeView: android.view.View
     private var keyboard = false
     /** 옆 시스템 바·카메라 구멍(왼쪽, 오른쪽 px). */
     private var sideInsets = 0 to 0
@@ -122,6 +125,7 @@ class ResultActionsPlacementTest {
         restoration.setContent {
             DisposableEffect(Unit) { onDispose { whileRecreating() } }
             view = LocalView.current
+            composeView = view
             focusManager = LocalFocusManager.current
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale), LocalMapRenderer provides MapRenderer.PREVIEW,
                 LocalInputModeManager provides if (keyboard) KeyboardMode else LocalInputModeManager.current) {
@@ -421,6 +425,232 @@ class ResultActionsPlacementTest {
         assertInCapsule()
         assertTrue(assertFocusStaysVisible(FocusDirection.Next).isNotEmpty())
         assertTrue(assertFocusStaysVisible(FocusDirection.Previous).isNotEmpty())
+    }
+
+    /** TalkBack이 읽는 본문 요소를 읽는 순서대로. */
+    private fun readable(): List<SemanticsNode> {
+        fun SemanticsNode.flatten(): List<SemanticsNode> = listOf(this) + children.flatMap { it.flatten() }
+        return compose.onNode(body).fetchSemanticsNode().flatten().drop(1)
+            .filter { it.config.getOrNull(SemanticsProperties.Text) != null || it.config.getOrNull(SemanticsProperties.ContentDescription) != null }
+    }
+
+    private fun SemanticsNode.box() = Rect(positionInRoot, androidx.compose.ui.geometry.Size(size.width.toFloat(), size.height.toFloat()))
+
+    private fun SemanticsNode.label() = (config.getOrNull(SemanticsProperties.Text) ?: config.getOrNull(SemanticsProperties.ContentDescription)).toString()
+
+    /** TalkBack이 포커스를 옮길 때 부르는 보이기 동작(ACTION_SHOW_ON_SCREEN)을 접근성 트리로 그대로 부른다. */
+    private fun showOnScreen(id: Int) {
+        val handled = compose.runOnIdle { composeView.accessibilityNodeProvider.performAction(id, android.R.id.accessibilityActionShowOnScreen, null) }
+        assertTrue("the element is in the accessibility tree: ${readable().single { it.id == id }.let { "${it.label()} ${it.box()}" }}", handled)
+        settle()
+    }
+
+    private fun scrollBy(distance: Float) {
+        compose.onNode(body).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, distance) }
+        settle()
+    }
+
+    /**
+     * 본문 요소마다 절반이 아래([down]) 또는 위 부품에 가린 위치에서 보이게 하며, 위 캡슐과 아래 캡슐(또는 시스템 바) 사이에
+     * 들어오는지 본다. 완전히 가린 요소는 접근성 트리에 없어 TalkBack이 먼저 본문을 넘긴다. 보이는 자리보다 큰 요소 수를 돌려준다.
+     */
+    private fun assertShownBetweenOverlays(down: Boolean): Int {
+        val top = journeyBottom()
+        val bottom = visibleBottom()
+        val (before, after) = compose.onNode(body).fetchSemanticsNode().config[ResultBodyPaddingKey]
+        val room = with(compose.density) { bounds(FRAME).height - before.toPx() - after.toPx() }
+        fun box(id: Int) = readable().single { it.id == id }.box()
+        // 가운데에 두어도 접근성 트리에 없는 것은 TalkBack이 읽지 않는다(테스트 지도 안의 글은 지도 설명에 덮인다).
+        val ids = readable().map { it.id }.filter { id ->
+            scrollBy(box(id).center.y - (top + bottom) / 2)
+            compose.runOnIdle { composeView.accessibilityNodeProvider.createAccessibilityNodeInfo(id)?.isVisibleToUser == true }
+        }.let { if (down) it else it.reversed() }
+        assertTrue("the body has things to read: ${ids.size}", ids.size > 5)
+        var tooTall = 0
+        for (id in ids) {
+            scrollBy(box(id).center.y - if (down) bottom else top)
+            val start = box(id)
+            showOnScreen(id)
+            val box = box(id)
+            val what = "${readable().single { it.id == id }.label()} $start → $box between $top and $bottom"
+            if (box.height <= room) assertTrue(what, box.top >= top && box.bottom <= bottom)
+            else {
+                tooTall++
+                assertTrue("part of $what", box.bottom > top && box.top < bottom)
+            }
+            // 이미 보이는 요소를 다시 보이게 해도 움직이지 않는다.
+            val rest = scroll().value()
+            repeat(2) {
+                showOnScreen(id)
+                assertEquals("$what stays still", rest, scroll().value(), 1f)
+            }
+        }
+        return tooTall
+    }
+
+    // #358: 버튼이 내비게이션 바에 걸친 위치에서 TalkBack으로 닿으면 바 위로 온전히 올라온다.
+    @Test fun screenReaderLiftsAnActionStraddlingTheNavigationBar() {
+        render(1.5f)
+        assertInBody()
+        val barTop = bounds(FRAME).bottom - NAVIGATION_BAR
+        for (tag in listOf(RESTART, SHARE)) for (hidden in listOf(18f, 72f, 126f)) {
+            scrollBy(fullBounds(tag).bottom - barTop - hidden)
+            assertEquals("$tag starts partly behind the bar", barTop + hidden, fullBounds(tag).bottom, 1f)
+            showOnScreen(compose.onNodeWithTag(tag).fetchSemanticsNode().id)
+            val box = fullBounds(tag)
+            assertTrue("$tag $box is above the bar ($barTop) after being ${hidden}px behind it", box.bottom <= barTop && box.top >= journeyBottom())
+        }
+    }
+
+    // #358: 본문의 모든 요소가 내려갈 때도 거꾸로 올라갈 때도 캡슐과 시스템 바에 가리지 않는다.
+    private fun screenReaderSeesTheWholeBody(): Int = assertShownBetweenOverlays(down = true) + assertShownBetweenOverlays(down = false)
+
+    @Test fun screenReaderFocusIsNotHiddenWhenActionsAreInTheBody() {
+        render(1.5f)
+        assertInBody()
+        screenReaderSeesTheWholeBody()
+    }
+
+    @Config(qualifiers = "w411dp-h700dp-xxhdpi")
+    @Test fun screenReaderFocusIsNotHiddenBehindTheFloatingCapsules() {
+        render(1f)
+        assertInCapsule()
+        screenReaderSeesTheWholeBody()
+    }
+
+    // #358: 보이는 자리보다 큰 요소는 일부가 보이고, 다시 불러도 스크롤이 왔다 갔다 하지 않는다.
+    @Config(qualifiers = "w480dp-h300dp-xxhdpi")
+    @Test fun screenReaderShowsPartOfAnElementTallerThanTheVisibleArea() {
+        render(2f)
+        assertTrue("some element is taller than the visible area", screenReaderSeesTheWholeBody() > 0)
+    }
+
+    private fun enableScreenReader() {
+        val manager = org.robolectric.Shadows.shadowOf(org.robolectric.RuntimeEnvironment.getApplication().getSystemService(android.view.accessibility.AccessibilityManager::class.java))
+        manager.setEnabled(true)
+        manager.setTouchExplorationEnabled(true)
+        manager.setEnabledAccessibilityServiceList(listOf(android.accessibilityservice.AccessibilityServiceInfo()))
+    }
+
+    private fun screenReaderFocus(id: Int) = compose.runOnIdle {
+        composeView.accessibilityNodeProvider.performAction(id, android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+    }
+
+    private fun idOf(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().id
+
+    // #358: TalkBack이 보이기 동작을 늘 부르지는 않는다. 포커스만 받아도 가리지 않는 자리로 들어온다.
+    @Test fun screenReaderFocusAloneShowsTheElement() {
+        enableScreenReader()
+        render(1.5f)
+        val barTop = bounds(FRAME).bottom - NAVIGATION_BAR
+        val top = journeyBottom()
+        val heading = idOf("이동 경로")
+        fun box() = readable().single { it.id == heading }.box()
+        for (edge in listOf(top, barTop)) {
+            scrollBy(box().center.y - edge)
+            assertEquals("starts half covered", edge, box().center.y, 1f)
+            assertTrue(screenReaderFocus(heading))
+            settle()
+            assertTrue("${box()} is between $top and $barTop", box().top >= top && box().bottom <= barTop)
+            // 다른 곳으로 옮겼다가 다시 온다.
+            assertTrue(screenReaderFocus(compose.onNodeWithTag("result_journey_bar").fetchSemanticsNode().children.first().id))
+            settle()
+        }
+    }
+
+    // TalkBack이 본문을 넘기는 도중에 포커스를 옮겨도, 멈춘 자리에서 가린 요소를 다시 들인다.
+    @Test fun screenReaderFocusDuringAPageScrollShowsTheElement() {
+        enableScreenReader()
+        render(1.5f)
+        val barTop = bounds(FRAME).bottom - NAVIGATION_BAR
+        val heading = idOf("이동 경로")
+        fun box() = readable().single { it.id == heading }.box()
+        // 넘기기가 끝나면 제목이 내비게이션 바에 걸친다. 도중에는 온전히 보인다.
+        scrollBy(box().center.y - barTop)
+        val end = scroll().value()
+        scrollBy(600f)
+        compose.mainClock.autoAdvance = false
+        compose.onNode(body).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, end - scroll().value()) }
+        compose.mainClock.advanceTimeBy(60)
+        assertTrue("still scrolling: ${scroll().value()} → $end", scroll().value() > end + 50f)
+        assertTrue(screenReaderFocus(heading))
+        settle()
+        assertTrue("${box()} is above the bar ($barTop)", box().bottom <= barTop && box().top >= journeyBottom())
+    }
+
+    // 위 캡슐의 글과 버튼은 본문이 아니므로 포커스를 받아도 본문이 움직이지 않는다.
+    @Test fun screenReaderFocusOnTheCapsuleDoesNotScrollTheBody() {
+        enableScreenReader()
+        render(1.5f)
+        scrollTo(900f)
+        assertTrue(screenReaderFocus(compose.onNodeWithTag("result_journey_bar").fetchSemanticsNode().children.first().id))
+        settle()
+        assertEquals(900f, scroll().value(), 0.5f)
+    }
+
+    // 손가락으로 더듬는 동안에는 본문이 움직이지 않고, 손을 떼면 포커스를 받은 요소가 보인다.
+    @Test fun exploringByTouchWaitsForTheFingerToLift() {
+        enableScreenReader()
+        render(1.5f)
+        val top = journeyBottom()
+        val heading = idOf("이동 경로")
+        fun box() = readable().single { it.id == heading }.box()
+        scrollBy(box().center.y - top)
+        val rest = scroll().value()
+        val finger = Offset(box().center.x, box().bottom - 4f)
+        fun hover(action: Int) = compose.runOnIdle {
+            val now = android.os.SystemClock.uptimeMillis()
+            val event = android.view.MotionEvent.obtain(now, now, action, finger.x, finger.y, 0)
+            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            composeView.dispatchGenericMotionEvent(event)
+            event.recycle()
+        }
+        hover(android.view.MotionEvent.ACTION_HOVER_ENTER)
+        assertTrue(screenReaderFocus(heading))
+        settle()
+        assertEquals("nothing moves under the finger", rest, scroll().value(), 0.5f)
+        hover(android.view.MotionEvent.ACTION_HOVER_EXIT)
+        settle()
+        assertTrue("${box()} is below $top", box().top >= top)
+    }
+
+    // #358: 보이는 자리를 따로 알려도 캡슐·시스템 바 자리에서 시작한 손가락 스크롤은 그대로 본문을 움직인다.
+    @Test fun fingerScrollStartsAnywhereInTheBody() {
+        render(1.5f)
+        val height = bounds(FRAME).height
+        for (start in listOf(height - NAVIGATION_BAR / 2f, height * 0.6f)) {
+            val before = scroll().value()
+            compose.onNodeWithTag(FRAME).performTouchInput { swipe(Offset(Spacing.s.toPx(), start), Offset(Spacing.s.toPx(), start - 600f)) }
+            settle()
+            assertTrue("a swipe from $start scrolls the body: $before → ${scroll().value()}", scroll().value() > before + 300f)
+        }
+    }
+
+    /** 시간 막대("오른쪽" 줄)가 그려진 자리의 픽셀. */
+    private fun timelinePixels(): List<androidx.compose.ui.graphics.Color> {
+        val ticks = bounds("timeline_ticks")
+        val height = with(compose.density) { Spacing.xl.roundToPx() }
+        val map = compose.onRoot().captureToImage().toPixelMap()
+        return (ticks.top.toInt() - height until ticks.top.toInt() step 4).flatMap { y ->
+            (ticks.left.toInt() until ticks.right.toInt() step 4).map { x -> map[x, y] }
+        }
+    }
+
+    // #358: 다시 만든 화면에서는 시간 막대도 첫 프레임부터 다 찬 모습이다. 처음 열 때는 차오른다.
+    @Config(qualifiers = "w411dp-h2400dp-xxhdpi")
+    @Test fun recreatedTimelineStartsFull() {
+        compose.mainClock.autoAdvance = false
+        render(1f, settle = false, animateIn = true)
+        compose.mainClock.advanceTimeBy(700)
+        val filling = timelinePixels()
+        settle()
+        val full = timelinePixels()
+        assertNotEquals("the bar fills the first time", full, filling)
+
+        compose.mainClock.autoAdvance = true
+        recreate { compose.mainClock.autoAdvance = false }
+        nextFrames()
+        assertEquals("the recreated bar starts full", full, timelinePixels())
     }
 
     /** 화면이 다시 만들어진다(회전·글자 크기 변경). [change]는 앞 화면이 없어진 뒤에 바뀐다. */
