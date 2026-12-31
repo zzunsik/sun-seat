@@ -19,21 +19,31 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -67,7 +77,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = Application::class, sdk = [36], qualifiers = "w320dp-h640dp-xxhdpi")
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalTestApi::class)
 class LongDateJourneyBarTest(private val wordJoiner: Boolean) {
     @get:Rule val compose = createComposeRule(effectContext = object : androidx.compose.ui.MotionDurationScale { override val scaleFactor = 0f })
     @get:Rule val joiner = WordJoinerRule(wordJoiner)
@@ -78,11 +88,18 @@ class LongDateJourneyBarTest(private val wordJoiner: Boolean) {
         fun paths() = wordJoinerPaths
     }
 
+    /** Robolectric은 늘 터치 모드라 버튼이 포커스를 받지 않는다. 키보드 모드로 알려 준다. */
+    private object KeyboardMode : InputModeManager {
+        override val inputMode = InputMode.Keyboard
+        override fun requestInputMode(inputMode: InputMode) = inputMode == InputMode.Keyboard
+    }
+
     private val departure = LocalDateTime.of(2026, 12, 30, 10, 33)
     private val longDate = "대중교통 · 12월 30일 10:33 출발"
     private var now by mutableStateOf(LocalDateTime.of(2026, 12, 28, 9, 0))
     private var scale by mutableFloatStateOf(1.5f)
     private var width by mutableIntStateOf(320)
+    private var keyboard = false
     private var backs = 0
     private lateinit var sheet: BottomSheetScaffoldState
     private lateinit var view: View
@@ -96,7 +113,8 @@ class LongDateJourneyBarTest(private val wordJoiner: Boolean) {
         compose.setContent {
             view = LocalView.current
             sheet = rememberBottomSheetScaffoldState()
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale), LocalMapRenderer provides MapRenderer.PREVIEW) {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale), LocalMapRenderer provides MapRenderer.PREVIEW,
+                LocalInputModeManager provides if (keyboard) KeyboardMode else LocalInputModeManager.current) {
                 SunSeatTheme {
                     Box(Modifier.width(width.dp)) {
                         CandidatesScreen(CandidatesFixtures.transitRequest.copy(departure = departure), state,
@@ -153,7 +171,7 @@ class LongDateJourneyBarTest(private val wordJoiner: Boolean) {
         compose.assertNoTextUnderOverlays()
     }
 
-    /** 오늘·내일은 지금처럼 버튼 옆에 있다. */
+    /** 320dp·1.5배에서 오늘·내일은 버튼 옆에 있다. 더 큰 글자는 [shortDatesAlsoMoveBelowWhenTheTextGrows]가 본다. */
     @Test fun shortDatesStayBesideTheBackButton() {
         showExpanded()
         for ((day, label) in listOf(30 to "오늘", 29 to "내일")) {
@@ -162,6 +180,20 @@ class LongDateJourneyBarTest(private val wordJoiner: Boolean) {
             val text = "대중교통 · $label 10:33 출발"
             assertFalse("$label beside the back button", belowBack(text))
             assertBarIntact(label, text)
+        }
+    }
+
+    /** 내릴지는 날짜의 종류가 아니라 실제 글 폭으로 정한다. 글자가 더 커져 버튼 옆에서 두 줄이 되면 오늘·내일도 내려가 한 줄이 된다. */
+    @Test fun shortDatesAlsoMoveBelowWhenTheTextGrows() {
+        showExpanded()
+        for ((day, label) in listOf(30 to "오늘", 29 to "내일")) for (s in listOf(1.7f, 2f)) {
+            now = LocalDateTime.of(2026, 12, day, 9, 0)
+            scale = s
+            settle()
+            val text = "대중교통 · $label 10:33 출발"
+            assertTrue("$label ${s}x below the back button", belowBack(text))
+            assertEquals("$label ${s}x one line", 1, condition(text).wordLayout(text).lineCount)
+            assertBarIntact("$label ${s}x", text)
         }
     }
 
@@ -258,5 +290,54 @@ class LongDateJourneyBarTest(private val wordJoiner: Boolean) {
         assertEquals("the journey follows the back button", bar.id, next)
         compose.onNodeWithTag("candidates_journey_bar").assertIsDisplayed()
         compose.onNode(hasTestTag("candidates_journey_bar") and hasText("서울역 → 강남역") and hasText(longDate)).assertExists()
+    }
+
+    /** 지금 포커스가 있는 곳의 이름. */
+    private fun focusedPlace(): String {
+        val node = compose.onAllNodes(isFocused()).fetchSemanticsNodes().let { it.singleOrNull() ?: return "포커스 ${it.size}개" }
+        val handle = compose.onNodeWithTag("candidates_sheet_handle", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        return when {
+            node.id == back().fetchSemanticsNode().id -> "뒤로"
+            node.id == compose.onNodeWithTag("candidates_journey_bar").fetchSemanticsNode().id -> "여정 바"
+            node.boundsInRoot.contains(handle.center) -> "손잡이"
+            else -> node.config.toString()
+        }
+    }
+
+    private fun tab(back: Boolean = false): String {
+        compose.onRoot().performKeyInput { if (back) withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } else pressKey(Key.Tab) }
+        settle()
+        return focusedPlace()
+    }
+
+    /** 키보드 모드로 목록을 펼치고 뒤로 버튼에 포커스를 둔다. */
+    private fun showExpandedWithKeyboard() {
+        keyboard = true
+        showExpanded()
+        // 테스트의 키 입력은 포커스가 화면 안에 있어야 전달된다. 뒤로 버튼에서 시작한다.
+        compose.runOnIdle { view.requestFocus() }
+        back().requestFocus()
+        settle()
+        assertEquals("starts at the back button", "뒤로", focusedPlace())
+    }
+
+    private fun assertTabOrder() {
+        assertEquals("Tab", listOf("여정 바", "손잡이"), List(2) { tab() })
+        assertEquals("Shift+Tab", listOf("여정 바", "뒤로"), List(2) { tab(back = true) })
+    }
+
+    /** 내린 배치에서도 키보드는 보이는 순서대로 뒤로 → 여정 바 → 손잡이로 가고, 거꾸로도 같다. */
+    @Test fun keyboardMovesFromBackToJourneyToHandle() {
+        showExpandedWithKeyboard()
+        assertTrue("condition below the back button", belowBack())
+        assertTabOrder()
+    }
+
+    /** 버튼 옆 배치의 키보드 순서도 같다. */
+    @Test fun keyboardOrderIsTheSameBesideTheBackButton() {
+        scale = 1f
+        showExpandedWithKeyboard()
+        assertFalse("condition beside the back button", belowBack())
+        assertTabOrder()
     }
 }

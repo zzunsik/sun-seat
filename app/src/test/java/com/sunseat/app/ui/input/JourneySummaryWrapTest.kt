@@ -599,7 +599,7 @@ class JourneySummaryWrapTest(private val wordJoiner: Boolean) {
     @Test fun expandedSheetStaysBelowTheTallerJourneyBar() {
         candidates(preview = false, fontScale = wrappingScale, departure = longDeparture)
         val layout = conditionLayout("candidates_journey_bar", longCondition)
-        assertConditionWholeWords("expanded 320dp 1.5x", layout)
+        assertConditionWholeWords("expanded 320dp ${wrappingScale}x", layout)
         assertEquals(layout.lines().toString(), 2, layout.lineCount)
         assertConditionInsideHeader()
         val header = box("candidates_header")
@@ -613,7 +613,7 @@ class JourneySummaryWrapTest(private val wordJoiner: Boolean) {
     @Test fun previewMapStripStaysBetweenTheTallerBarAndTheSheet() {
         candidates(preview = true, fontScale = wrappingScale, departure = longDeparture)
         val layout = conditionLayout("candidates_journey_bar", longCondition)
-        assertConditionWholeWords("preview 320dp 1.5x", layout)
+        assertConditionWholeWords("preview 320dp ${wrappingScale}x", layout)
         assertEquals(layout.lines().toString(), 2, layout.lineCount)
         assertConditionInsideHeader()
         val header = box("candidates_header")

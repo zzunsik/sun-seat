@@ -67,6 +67,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.semantics.selected
@@ -588,14 +589,15 @@ private fun JourneyBar(request: TripRequest, now: java.time.LocalDateTime, onBac
     val back: @Composable (Modifier) -> Unit = { IconButton(onClick = onBack, modifier = it) { Icon(painterResource(R.drawable.ic_ms_arrow_back), backLabel) } }
     BoxWithConstraints(modifier.fillMaxWidth().statusBarsPadding().semantics { isTraversalGroup = true }) {
         if (conditionNeedsFullWidth(maxWidth, condition)) {
-            // 누르는 영역은 두 줄 전체이고 뒤로 버튼은 그 위에 놓인다. 화면 읽기는 지금처럼 뒤로 → 여정 순서로 읽는다.
+            // 누르는 영역은 두 줄 전체이고 뒤로 버튼은 그 위에 놓인다. 화면 읽기와 키보드는 지금처럼 뒤로 → 여정 순서로 간다.
+            // 키보드 순서는 놓는 순서를 따르므로 버튼을 먼저 놓고, 누름을 버튼이 받도록 zIndex로 위에 올린다.
+            back(Modifier.zIndex(1f).padding(start = Spacing.s))
             Column(Modifier.fillMaxWidth().heightIn(min = Sizes.journeyBar).semantics { traversalIndex = 1f }.testTag("candidates_journey_bar").then(tap)) {
                 com.sunseat.app.ui.input.JourneySummary(request.origin.name, request.destination.name, subtitle = null,
                     Modifier.fillMaxWidth().heightIn(min = Spacing.touch).padding(start = JourneyTextStart, end = Spacing.screen))
                 WordText(condition, modifier = Modifier.padding(horizontal = Spacing.screen),
                     style = MaterialTheme.typography.bodySmall.ellipsizedByWords(), color = SunSeatTheme.scheme.onSurfaceVariant)
             }
-            back(Modifier.padding(start = Spacing.s))
         } else Row(Modifier.fillMaxWidth().heightIn(min = Sizes.journeyBar).padding(horizontal = Spacing.s), verticalAlignment = Alignment.CenterVertically) {
             back(Modifier)
             com.sunseat.app.ui.input.JourneySummary(
