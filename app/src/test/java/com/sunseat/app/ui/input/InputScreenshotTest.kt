@@ -36,6 +36,9 @@ class InputScreenshotTest {
     @get:Rule
     val compose = createComposeRule()
 
+    /** 화면의 "지금". 실제 날짜에 따라 출발 시각 글이 달라지지 않게 고정한다. 이틀 전이라 "오늘"·"내일"이 아닌 "11월 16일"로 나온다(#360). */
+    private val now = LocalDateTime.of(2026, 11, 14, 9, 0)
+
     private val filled = InputUiState(
         origin = Endpoint(NamedPlace("현재 위치", LatLng(37.55, 126.97)), isCurrentLocation = true),
         destination = Endpoint(NamedPlace("부산역", LatLng(35.11, 129.04))),
@@ -55,7 +58,7 @@ class InputScreenshotTest {
     )
 
     private fun render(state: InputUiState, dark: Boolean) {
-        compose.setContent { androidx.compose.runtime.CompositionLocalProvider(com.sunseat.app.ui.map.LocalMapRenderer provides com.sunseat.app.ui.map.MapRenderer.PREVIEW) { SunSeatTheme(darkTheme = dark) { InputScreen(state, InputActions()) } } }
+        compose.setContent { androidx.compose.runtime.CompositionLocalProvider(com.sunseat.app.ui.map.LocalMapRenderer provides com.sunseat.app.ui.map.MapRenderer.PREVIEW) { SunSeatTheme(darkTheme = dark) { InputScreen(state, InputActions(), now = now) } } }
         compose.waitForIdle()
     }
 
@@ -212,7 +215,7 @@ class InputScreenshotTest {
         var mapMoves = 0
         compose.setContent {
             androidx.compose.runtime.CompositionLocalProvider(com.sunseat.app.ui.map.LocalMapRenderer provides com.sunseat.app.ui.map.MapRenderer.PREVIEW) {
-                SunSeatTheme { InputScreen(filled, InputActions(useCurrentLocation = { originSelections++ }, showCurrentLocationOnMap = { mapMoves++ })) }
+                SunSeatTheme { InputScreen(filled, InputActions(useCurrentLocation = { originSelections++ }, showCurrentLocationOnMap = { mapMoves++ }), now = now) }
             }
         }
         compose.onNodeWithContentDescription(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().getString(R.string.location_use_current)).performClick()
@@ -237,7 +240,7 @@ class InputScreenshotTest {
                 com.sunseat.app.ui.map.LocalMapRenderer provides com.sunseat.app.ui.map.MapRenderer.PREVIEW,
                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, 1.5f),
             ) {
-                SunSeatTheme(darkTheme = dark) { InputScreen(filled.copy(mode = mode), InputActions()) }
+                SunSeatTheme(darkTheme = dark) { InputScreen(filled.copy(mode = mode), InputActions(), now = now) }
             }
         }
         compose.waitForIdle()
