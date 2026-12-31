@@ -55,6 +55,9 @@ import org.robolectric.annotation.GraphicsMode
 class UpdateScreenshotTest {
     @get:Rule val compose = createComposeRule()
 
+    /** 화면의 "지금". 실제 날짜에 따라 출발 시각 글이 달라지지 않게 고정한다. 이틀 전이라 "오늘"·"내일"이 아닌 "11월 16일"로 나온다(#360). */
+    private val now = java.time.LocalDateTime.of(2026, 11, 14, 9, 0)
+
     private val input = InputUiState(
         origin = Endpoint(NamedPlace("서울역", LatLng(37.55, 126.97))),
         destination = Endpoint(NamedPlace("강남역", LatLng(37.50, 127.03))),
@@ -91,7 +94,7 @@ class UpdateScreenshotTest {
 
     @Config(qualifiers = "w832dp-h384dp-xxhdpi")
     @Test fun noticeLandscapeKeepsTheMapClear() {
-        render(false, bars = true) { InputScreen(input, InputActions(), updateVersion = "0.2.0") }
+        render(false, bars = true) { InputScreen(input, InputActions(), now = now, updateVersion = "0.2.0") }
         compose.assertNoTextUnderOverlays()
     }
 
@@ -101,14 +104,14 @@ class UpdateScreenshotTest {
      */
     @Config(qualifiers = "w320dp-h640dp-xxhdpi")
     @Test fun noticeWaitsWhileALocationMessageIsShown() {
-        render(false, 1.5f) { InputScreen(input.copy(locationMessageRes = com.sunseat.app.R.string.location_approximate_only), InputActions(), updateVersion = "0.2.0") }
+        render(false, 1.5f) { InputScreen(input.copy(locationMessageRes = com.sunseat.app.R.string.location_approximate_only), InputActions(), now = now, updateVersion = "0.2.0") }
         compose.onNodeWithText(org.robolectric.RuntimeEnvironment.getApplication().getString(com.sunseat.app.R.string.location_approximate_only)).assertExists()
         compose.onNodeWithTag(UPDATE_NOTICE_TAG).assertDoesNotExist()
     }
 
     @Config(qualifiers = "w320dp-h640dp-xxhdpi")
     @Test fun noticeWaitsWhileEndpointsAreTheSame() {
-        render(false) { InputScreen(input.copy(destination = input.origin), InputActions(), updateVersion = "0.2.0") }
+        render(false) { InputScreen(input.copy(destination = input.origin), InputActions(), now = now, updateVersion = "0.2.0") }
         compose.onNodeWithTag(UPDATE_NOTICE_TAG).assertDoesNotExist()
     }
 
@@ -118,7 +121,7 @@ class UpdateScreenshotTest {
             origin = Endpoint(NamedPlace("가상구 예시동 아주 긴 이름의 견본 버스 정류장 앞", LatLng(37.55, 126.97))),
             destination = Endpoint(NamedPlace("견본시 예시로 아주 긴 이름의 견본 복합 문화 공간 정문", LatLng(37.50, 127.03))),
         )
-        render(false, 1.5f) { InputScreen(longNames, InputActions(), updateVersion = "0.2.0") }
+        render(false, 1.5f) { InputScreen(longNames, InputActions(), now = now, updateVersion = "0.2.0") }
         compose.onNodeWithTag(UPDATE_NOTICE_TAG).assertExists()
         compose.assertNoTextUnderOverlays()
     }

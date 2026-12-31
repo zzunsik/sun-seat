@@ -28,13 +28,16 @@ import org.robolectric.annotation.Config
 class TimeBasisNoticeTest {
     @get:Rule val compose = createComposeRule(effectContext = object : androidx.compose.ui.MotionDurationScale { override val scaleFactor = 0f })
 
+    /** 화면의 "지금". 실제 날짜에 따라 출발 시각 글이 달라지지 않게 고정한다. 이틀 전이라 "오늘"·"내일"이 아닌 "11월 16일"로 나온다(#360). */
+    private val now = java.time.LocalDateTime.of(2026, 11, 14, 9, 0)
+
     private fun assertAlignedWithCandidateRows(fontScale: Float = 1f) {
         val request = CandidatesFixtures.transitRequest.copy(departure = java.time.LocalDateTime.of(2026, 11, 16, 10, 33))
         val state = CandidatesState.Options(CandidatesFixtures.options.toUi(java.time.LocalDateTime.of(2026, 11, 15, 9, 0)))
         compose.setContent {
             val density = androidx.compose.ui.platform.LocalDensity.current
             CompositionLocalProvider(LocalMapRenderer provides MapRenderer.PREVIEW, androidx.compose.ui.platform.LocalDensity provides Density(density.density, fontScale)) {
-                SunSeatTheme { CandidatesScreen(request, state, CandidatesActions(), animateLoader = false) }
+                SunSeatTheme { CandidatesScreen(request, state, CandidatesActions(), animateLoader = false, now = now) }
             }
         }
         compose.mainClock.advanceTimeBy(5000)
