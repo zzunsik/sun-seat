@@ -24,7 +24,7 @@ trap 'rm -rf "$work"' EXIT
 # 시작 대화상자를 주는 실행에서는 첫 KEYCODE_BACK 뒤의 조회부터 센다.
 # FAKE_NO_DEST_AFTER_PICK=1이면 강남역(540 1550)을 고른 뒤의 화면 덤프에서 "도착" 글자 노드 줄을 뺀다(#313).
 # 시트와 지도 카메라 로그(#304): 화면 덤프의 __HANDLE__은 손잡이 상자로 바뀌고, 누른 채 움직이면(motionevent) 손잡이가 그 높이를 따라간다.
-# FAKE_CAMERA(파일)를 주면 logcat이 그 줄들을 준다. 줄 앞의 숫자는 몇 번째 logcat 조회부터 보이는지, up은 손을 뗀(motionevent UP) 뒤부터 보인다는 뜻이다.
+# FAKE_CAMERA(파일)를 주면 logcat이 그 줄들을 준다. 줄 앞의 숫자는 몇 번째 logcat 조회부터 보이는지, up은 손을 뗀(motionevent UP) 뒤부터, held는 누른 채 움직이는 동안에만 보인다는 뜻이다.
 cat > "$work/adb" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$FAKE_LOG"
@@ -60,7 +60,9 @@ case "$*" in
     [ -n "${FAKE_CAMERA:-}" ] || exit 0
     asked=$(( $(cat "$FAKE_FIELD.logcat" 2>/dev/null || echo 0) + 1 )); echo "$asked" > "$FAKE_FIELD.logcat"
     while read -r from line; do
-      if [ "$from" = up ]; then [ -f "$FAKE_FIELD.up" ] || continue; elif [ "$asked" -lt "$from" ]; then continue; fi
+      if [ "$from" = up ]; then [ -f "$FAKE_FIELD.up" ] || continue
+      elif [ "$from" = held ]; then { [ -f "$FAKE_FIELD.sheet" ] && [ ! -f "$FAKE_FIELD.up" ]; } || continue
+      elif [ "$asked" -lt "$from" ]; then continue; fi
       echo "12-27 10:00:00.000  4321  4321 D SunSeatMapCamera: $line"
     done < "$FAKE_CAMERA" ;;
   "shell input text "*)
@@ -297,8 +299,8 @@ else echo "FAIL 카드 시각 노드가 있는 화면: 시각 노드(100 1750)�
 # #304: 흐름 3은 후보 목록 지도의 맞춤(ALL_ROUTES, 카드를 골랐으면 SELECTED_ROUTE)이 끝난 뒤의 발자국을 처음 값으로 쓴다.
 # 입력 화면에서 남은 맞춤(ENDPOINTS)을 처음 값으로 쓰면 앱이 정상이어도 실패한다. 줄 형식은 앱(NativeMap.logFootprints)과 같다.
 sed 's#</hierarchy>#<node index="8" text="" resource-id="candidates_header" content-desc="" enabled="true" bounds="[0,0][1080,400]" /><node index="9" text="" resource-id="candidates_sheet_handle" content-desc="" enabled="true" bounds="__HANDLE__" /></hierarchy>#' "$work/screen.xml" > "$work/sheet.xml"
-camera() { # 보이는 때 모드 발자국
-  echo "$1 mode=$2 zoom=12 minZoom=6/6 view=1080x2000 visible=0,0,1080,800 $3"
+camera() { # 보이는 때 모드 발자국 카메라가-도착했는지(기본 true, #353)
+  echo "$1 mode=$2 zoom=12 minZoom=6/6 view=1080x2000 visible=0,0,1080,800 settled=${4:-true} $3"
 }
 box_input="route=- marks=100,100,160,180;800,600,860,680"
 box_list="route=200,150,880,650 marks=170,90,230,150;850,590,910,650"
@@ -331,6 +333,16 @@ map_case "시트를 끌 때 목록 지도가 함께 움직였다(#148)" FAIL "�
   < <(camera 1 "Fitted(ALL_ROUTES)" "$box_list"; camera up UserMoved "$box_moved")
 map_case "내린 뒤 마지막 줄이 목록 지도의 맞춤이 아니다" FAIL "내린 뒤 마지막 카메라 로그가 목록 지도의 것이 아니어서" "지도 발자국 처음" \
   < <(camera 1 "Fitted(ALL_ROUTES)" "$box_list"; camera up "Fitted(ENDPOINTS)" "$box_list")
+# #353: 앱이 맞춤을 요청한 뒤에도 지도는 한동안 앞 카메라로 투영한다(settled=false). 그 줄이 2초 넘게 그대로여도 처음 값으로 쓰지 않는다.
+box_before="route=163,-817,11496,8835 marks=490,746,590,841;5162,6502,5262,6597"
+map_case "맞춤 전 카메라로 잰 줄이 오래 남아 있다가 카메라가 도착한다" PASS "$same" "" \
+  < <(camera 1 "Fitted(ALL_ROUTES)" "$box_before" false; camera 6 "Fitted(ALL_ROUTES)" "$box_list"; camera up "Fitted(ALL_ROUTES)" "$box_list")
+map_case "카메라가 시간 안에 도착하지 않는다" FAIL "$no_fit" "지도 발자국 처음" \
+  < <(camera 1 "Fitted(ALL_ROUTES)" "$box_before" false)
+map_case "시트를 올린 동안 지도가 따라 움직였다가 돌아온다(#148)" FAIL "올린 채 지도 발자국 [$box_moved]" "$no_fit" \
+  < <(camera 1 "Fitted(ALL_ROUTES)" "$box_list"; camera held "Fitted(ALL_ROUTES)" "$box_moved"; camera up "Fitted(ALL_ROUTES)" "$box_list")
+map_case "시트를 내린 뒤 지도가 다시 맞춰지는 중이다(#148)" FAIL "내린 뒤 지도 카메라가 맞춘 자리에 있지 않다" "$no_fit" \
+  < <(camera 1 "Fitted(ALL_ROUTES)" "$box_list"; camera up "Fitted(ALL_ROUTES)" "$box_list" false)
 map_case "카메라 로그가 없다(release 빌드)" PASS "지도 발자국은 비교하지 않았다" "지도 발자국 처음" < /dev/null
 
 # 새 버전 알림(#219)은 입력 화면 안의 한 줄이라 가리지 않는다. 닫지 않고(뒤로 가기 없음) 떠 있었다고 한 번만 적는다.

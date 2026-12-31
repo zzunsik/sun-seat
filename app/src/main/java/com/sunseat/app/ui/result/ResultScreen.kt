@@ -59,7 +59,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
 import com.sunseat.app.ui.icons.SunSeatIcons
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import com.sunseat.app.ui.text.word
@@ -100,6 +99,7 @@ import com.sunseat.app.ui.theme.Motion
 import com.sunseat.app.ui.theme.Sizes
 import com.sunseat.app.ui.theme.Spacing
 import com.sunseat.app.ui.theme.bodyByWords
+import com.sunseat.app.ui.theme.ellipsizedByWords
 import com.sunseat.app.ui.theme.headingByWords
 import com.sunseat.app.ui.theme.SunSeatTheme
 import kotlinx.coroutines.launch
@@ -689,7 +689,8 @@ private fun LegRow(leg: LegResult, mode: TravelMode, departure: Instant, zone: Z
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Icon(painterResource(icon), contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(Sizes.iconMedium))
             val name = if (leg.leg.startName.isBlank()) stringResource(R.string.result_car_leg) else "${leg.leg.startName} → ${leg.leg.endName}"
-            Text(name, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // 정류장 이름은 말줄임하지 않고 어절 사이에서 다음 줄로 넘긴다. docs/DESIGN.md 4.4 (#354)
+            WordText(name, style = MaterialTheme.typography.titleSmall.ellipsizedByWords(), color = scheme.onSurface, modifier = Modifier.weight(1f))
             Text(formatDuration(leg.leg.duration), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
         when (val a = leg.advice) {

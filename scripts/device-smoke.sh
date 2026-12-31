@@ -231,13 +231,17 @@ footprints() { grep -o 'route=.*' <<<"$1"; }
 # 후보 목록 지도의 맞춤인가(#304). 목록은 후보 전체(ALL_ROUTES)나 고른 경로(SELECTED_ROUTE)에 맞춘다. ENDPOINTS는 경로가 없을 때의 맞춤이다:
 # 입력 화면의 지도, 또는 후보를 아직 받지 못한 목록. 후보가 그려지면 다시 맞춰지므로 비교에 쓰지 않는다.
 list_fitted() { case "$1" in "mode=Fitted(ALL_ROUTES) "*|"mode=Fitted(SELECTED_ROUTE) "*) return 0 ;; esac; return 1; }
-# #181: 목록의 지도 맞춤이 적용되고 카메라가 멈출 때까지 기다린다: 마지막 줄이 목록의 맞춤이고 2초 뒤에도 같다. 그 줄을 fitted_line에 둔다. 시간(초) 안에 안 되면 1.
+# #353: 정책이 요청한 카메라에 지도가 도착한 뒤의 줄인가. mode는 맞춤을 요청하는 순간 Fitted가 되지만 지도는 한동안 앞 카메라로 투영한다.
+# 그동안 찍힌 줄(settled=false)의 발자국은 맞춤 전 값이고, 다음 줄이 몇 초 뒤에야 나올 수 있어 "2초 동안 그대로"만으로는 거르지 못한다.
+settled() { case "$1" in *" settled=true "*) return 0 ;; esac; return 1; }
+# #181: 목록의 지도 맞춤이 적용되고 카메라가 멈출 때까지 기다린다: 마지막 줄이 목록의 맞춤이고, 카메라가 도착했고(#353), 2초 뒤에도 같다.
+# 그 줄을 fitted_line에 둔다. 시간(초) 안에 안 되면 1.
 wait_fitted() {
   local end=$(( SECONDS + ${1:-20} )) prev="" cur
   fitted_line=""
   while [ $SECONDS -lt $end ]; do
     cur=$(camera_line)
-    list_fitted "$cur" && [ "$cur" = "$prev" ] && { fitted_line=$cur; return 0; }
+    list_fitted "$cur" && settled "$cur" && [ "$cur" = "$prev" ] && { fitted_line=$cur; return 0; }
     prev=$cur; sleep 2
   done
   return 1
@@ -419,7 +423,7 @@ if [ $list_ok = 1 ] && want 3; then
   begin 3 "시트를 약 60dp 올렸다 내림(#148)"
   # #181: 목록에 막 들어온 직후에는 첫 맞춤(후보 개요)이 아직 끝나지 않았을 수 있다. 맞춤이 적용되고 카메라가 멈춘 뒤에 처음 발자국을 잰다.
   # #304: 그때까지 마지막 줄은 입력 화면의 맞춤일 수 있다. 기다려서 확인한 목록의 줄에서 잰다.
-  f0=""; fit_timeout=0
+  f0=""; f1=""; fit_timeout=0
   if [ -n "$(camera_line)" ]; then
     if wait_fitted 20; then f0=$(footprints "$fitted_line"); else fit_timeout=1; fi
   fi
@@ -429,7 +433,7 @@ if [ $list_ok = 1 ] && want 3; then
     read -r cx cy <<<"$(center "$s0")"; d=$(px 60)
     if motion DOWN "$cx" "$cy"; then
       for i in 1 2 3 4 5 6; do motion MOVE "$cx" $(( cy - d * i / 6 )); done
-      dump; s1=$(by_id candidates_sheet_handle); m1=$(map_band_px)
+      dump; s1=$(by_id candidates_sheet_handle); m1=$(map_band_px); f1=$(footprints "$(camera_line)")
       for i in 5 4 3 2 1 0; do motion MOVE "$cx" $(( cy - d * i / 6 )); done
       motion UP "$cx" "$cy"
       note "올린 채 손잡이 $(fmt "$s1") 지도 띠 $(dp $m1)dp"
@@ -453,13 +457,22 @@ if [ $list_ok = 1 ] && want 3; then
     case "$c2" in "mode=Fitted("*) list_fitted "$c2" || c2_other=1 ;; esac
     if [ "$fit_timeout" = 1 ]; then
       note "마지막 카메라 로그: [$c2]"
-      check 1 "목록의 지도 맞춤이 20초 안에 끝나지 않아(mode=Fitted(ALL_ROUTES)나 Fitted(SELECTED_ROUTE) 줄이 2초 동안 그대로인 때가 없음) 지도 발자국을 비교하지 못했다"
+      check 1 "목록의 지도 맞춤이 20초 안에 끝나지 않아(mode=Fitted(ALL_ROUTES)나 Fitted(SELECTED_ROUTE)이고 settled=true인 줄이 2초 동안 그대로인 때가 없음) 지도 발자국을 비교하지 못했다"
     elif [ -n "$f0" ] && [ $c2_other = 1 ]; then
       note "마지막 카메라 로그: [$c2]"
       check 1 "내린 뒤 마지막 카메라 로그가 목록 지도의 것이 아니어서 지도 발자국을 비교하지 못했다"
     elif [ -n "$f0" ] && [ -n "$f2" ]; then
       note "지도 발자국 처음 [$f0] → 내린 뒤 [$f2]"
       check "$([ "$f0" = "$f2" ] && echo 0 || echo 1)" "시트를 올렸다 내려도 지도 표식 위치가 그대로다(#148)"
+      # #353: 시트를 따라 움직였다가 제자리로 돌아온 지도는 전후 비교에 드러나지 않는다. 올린 채로 읽은 값도 본다.
+      if [ -n "$f1" ]; then
+        [ "$f0" = "$f1" ] || note "올린 채 지도 발자국 [$f1]"
+        check "$([ "$f0" = "$f1" ] && echo 0 || echo 1)" "시트를 올린 동안에도 지도 표식 위치가 그대로다(#148)"
+      fi
+      if ! settled "$c2"; then
+        note "마지막 카메라 로그: [$c2]"
+        check 1 "시트를 내린 뒤 지도 카메라가 맞춘 자리에 있지 않다(settled=false). 시트만 움직였으면 카메라는 그대로여야 한다(#148)"
+      fi
     else note "지도 카메라 debug 로그(SunSeatMapCamera)가 없어 지도 발자국은 비교하지 않았다(release 빌드이거나 지도를 쓸 수 없음)"; fi
   else check 1 "손잡이 노드가 있다"; fi
   finish "손잡이 $(fmt "$s0") → $(fmt "${s2:-}")"
