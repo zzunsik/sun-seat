@@ -5,6 +5,7 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasClickAction
@@ -77,6 +78,8 @@ class SavedRoutesFlowTest {
     /** 저장소·서버 값을 기다릴 때도 메인 루퍼를 돌려 화면 쪽 코루틴이 진행되게 한다. */
     private fun waitFor(condition: () -> Boolean) = compose.waitUntil(10_000) { compose.waitForIdle(); condition() }
     private fun waitForText(value: String) = compose.waitUntil(10_000) { compose.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty() }
+    /** 저장소 값은 화면보다 먼저 바뀐다(#371). 저장소만 기다린 뒤에는 누르거나 확인할 화면 요소도 기다린다. */
+    private fun waitForNode(matcher: SemanticsMatcher) = compose.waitUntil(matcher.description, 10_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
     private fun SemanticsNodeInteraction.tap() = performSemanticsAction(SemanticsActions.OnClick).also { compose.waitForIdle() }
     private fun clickText(value: String) = compose.onNode(hasClickAction() and hasText(value)).tap()
     private fun back() { compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }; compose.waitForIdle() }
@@ -124,6 +127,7 @@ class SavedRoutesFlowTest {
 
         // 첫 화면으로 돌아가 다른 수단으로 바꿔 둔 뒤 칩을 누르면 저장한 조건(대중교통)으로 바로 조회한다.
         back(); back()
+        waitForText(text(R.string.saved_routes_title))
         compose.onNodeWithText(text(R.string.saved_routes_title)).assertExists()
         clickText(text(R.string.common_car))
         waitFor { graph.server.carRequests == 1 }
@@ -144,6 +148,7 @@ class SavedRoutesFlowTest {
         val located = calls
         compose.onNodeWithTag("result_save_route").tap()
         waitFor { graph.savedRoutes.routes.value.size == 1 }
+        waitForText(text(R.string.common_ok))
         clickText(text(R.string.common_ok))
         val saved = graph.savedRoutes.routes.value.single()
         assertNull(saved.origin)
@@ -151,6 +156,7 @@ class SavedRoutesFlowTest {
 
         back(); back()
         val requests = graph.server.transitRequests
+        waitForNode(hasTestTag(savedRouteChipTag(saved.id)))
         compose.onNodeWithTag(savedRouteChipTag(saved.id)).performScrollTo().performTouchInput { click() }
         waitFor { graph.server.transitRequests == requests + 1 }
         assertTrue("위치를 새로 받아야 한다", calls > located)
@@ -166,6 +172,7 @@ class SavedRoutesFlowTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag(com.sunseat.app.ui.routes.SAVED_ROUTES_SECTION_TAG).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription(text(R.string.saved_routes_manage_description)).tap()
         waitForText(text(R.string.saved_routes_manage_title))
+        waitForText(text(R.string.saved_routes_count, 2))
         compose.onNodeWithText(text(R.string.saved_routes_count, 2)).assertExists()
 
         val first = graph.savedRoutes.routes.value.first { it.name == "출근" }
@@ -175,9 +182,11 @@ class SavedRoutesFlowTest {
         waitFor { graph.savedRoutes.routes.value.any { it.name == "아침 출근" } }
         assertEquals(first.id, graph.savedRoutes.routes.value.first { it.name == "아침 출근" }.id)
 
+        waitForNode(hasContentDescription(text(R.string.saved_routes_delete, "아침 출근")))
         compose.onNodeWithContentDescription(text(R.string.saved_routes_delete, "아침 출근")).tap()
         // 삭제 알림이 떠 있는 동안 되돌린다(짧은 알림이라 기다리지 않는다).
         waitForText(text(R.string.saved_routes_deleted))
+        waitForText(text(R.string.saved_routes_count, 1))
         compose.onNodeWithTag("saved_route_row_${first.id}").assertDoesNotExist()
         compose.onNodeWithText(text(R.string.saved_routes_count, 1)).assertExists()
         compose.onNodeWithText(text(R.string.saved_routes_undo)).performClick()
@@ -186,6 +195,7 @@ class SavedRoutesFlowTest {
 
         // 첫 화면 칩은 바뀐 이름을 읽는다.
         back()
+        waitForNode(hasTestTag(savedRouteChipTag(first.id)) and hasContentDescription("아침 출근", substring = true))
         compose.onNodeWithTag(savedRouteChipTag(first.id)).assert(hasContentDescription("아침 출근", substring = true))
         assertEquals(0, compose.onAllNodesWithTag("saved_route_row_${first.id}").fetchSemanticsNodes().size)
     }
