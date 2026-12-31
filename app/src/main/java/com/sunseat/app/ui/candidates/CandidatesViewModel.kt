@@ -18,6 +18,7 @@ import com.sunseat.app.domain.Route
 import com.sunseat.app.domain.TravelMode
 import com.sunseat.app.domain.TripRequest
 import com.sunseat.app.ui.input.messageRes
+import com.sunseat.app.ui.shownMinutes
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -128,9 +129,10 @@ internal fun TransitRouteOption.toUi(id: Int, now: LocalDateTime?, fastest: Bool
     )
 }
 
+/** "가장 빠름"은 화면에 보이는 총시간([shownMinutes])이 가장 짧은 후보에 붙인다. 같은 총시간으로 보이면 모두 붙인다. docs/DESIGN.md 12.2 (#354) */
 internal fun List<TransitRouteOption>.toUi(now: LocalDateTime?): List<CandidateUi> {
-    val best = minOfOrNull { it.totalDuration }
-    return mapIndexed { i, o -> o.toUi(i, now, fastest = size > 1 && o.totalDuration == best) }
+    val best = minOfOrNull { shownMinutes(it.totalDuration) }
+    return mapIndexed { i, o -> o.toUi(i, now, fastest = size > 1 && shownMinutes(o.totalDuration) == best) }
 }
 
 /**
