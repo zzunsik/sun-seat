@@ -45,6 +45,7 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -251,6 +252,55 @@ class LongDateJourneyBarTest(private val wordJoiner: Boolean) {
         settle()
         assertEquals("the bar lowers the sheet", SheetValue.PartiallyExpanded, sheet.bottomSheetState.currentValue)
         assertEquals("the bar does not go back", 1, backs)
+    }
+
+    /** [at](바탕 기준 dp)를 실제로 눌렀을 때 받은 곳. 여정 바가 받아 시트가 내려가면 다시 펼쳐 둔다. */
+    private fun tapReceiver(at: DpOffset): String {
+        val before = backs
+        compose.onRoot().performTouchInput { click(Offset(at.x.toPx(), at.y.toPx())) }
+        settle()
+        val lowered = sheet.bottomSheetState.currentValue != SheetValue.Expanded
+        if (lowered) dragHandle(-3000f)
+        assertEquals("expanded again after $at", SheetValue.Expanded, sheet.bottomSheetState.currentValue)
+        return listOfNotNull("뒤로".takeIf { backs == before + 1 }, "여정 바".takeIf { lowered }).joinToString("+").ifEmpty { "없음" }
+    }
+
+    private fun assertReceiver(what: String, expected: String, points: List<DpOffset>) =
+        assertEquals("$what: taps not received by $expected", emptyMap<DpOffset, String>(), points.associateWith { tapReceiver(it) }.filterValues { it != expected })
+
+    /**
+     * 뒤로 버튼 자리 48×48dp를 격자(가장자리 2dp 안쪽의 네 변·네 모서리 포함)로 누르면 모두 뒤로 가고, 그 바깥의 바는 여정 바가 받는다.
+     * 이름뿐인 영역(touchBoundsInRoot)은 겹친 바가 누름을 가져가도 48dp로 나오므로 실제로 눌러 본다.
+     */
+    private fun assertTapAreas(what: String, lowered: Boolean) {
+        val center = back().getUnclippedBoundsInRoot().let { DpOffset((it.left + it.right) / 2, (it.top + it.bottom) / 2) }
+        val steps = listOf(-22.dp, -11.dp, 0.dp, 11.dp, 22.dp)
+        assertReceiver("$what back button", "뒤로", steps.flatMap { y -> steps.map { x -> DpOffset(center.x + x, center.y + y) } })
+
+        val bar = bounds("candidates_journey_bar")
+        val right = center.x + 24.dp
+        val below = center.y + 24.dp
+        assertTrue("$what: the journey keeps 48dp beside the button: $bar", bar.right - right >= 47.9.dp && bar.bottom - bar.top >= 47.9.dp)
+        val rows = listOf(bar.top + 2.dp, center.y, bar.bottom - 2.dp)
+        val columns = listOf(right + 2.dp, right + 46.dp, bar.right - 2.dp)
+        assertReceiver("$what journey bar", "여정 바", rows.flatMap { y -> columns.map { x -> DpOffset(x, y) } })
+        // 버튼 아래: 내린 배치는 여정 바이고, 버튼 옆 배치는 바의 여백이라 아무것도 받지 않는다.
+        assertReceiver("$what below the button", if (lowered) "여정 바" else "없음", listOf(-22.dp, 0.dp, 22.dp).map { DpOffset(center.x + it, below + 2.dp) })
+    }
+
+    /** 내린 배치에서 여정 바가 뒤로 버튼 밑에 깔려도 버튼의 48dp 전체가 뒤로 간다. */
+    @Test fun wholeBackButtonAreaGoesBackWhenLowered() {
+        showExpanded()
+        assertTrue("condition below the back button", belowBack())
+        assertTapAreas("lowered", lowered = true)
+    }
+
+    /** 버튼 옆 배치의 누르는 자리도 같다. */
+    @Test fun wholeBackButtonAreaGoesBackBesideTheButton() {
+        now = LocalDateTime.of(2026, 12, 30, 9, 0)
+        showExpanded()
+        assertFalse("condition beside the back button", belowBack("대중교통 · 오늘 10:33 출발"))
+        assertTapAreas("beside", lowered = false)
     }
 
     /** 끌어 펼친 뒤 카드를 누르면 미리보기가 같은 바로 열리고, 닫으면 펼친 목록으로 돌아온다. */

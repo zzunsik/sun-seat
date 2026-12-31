@@ -68,6 +68,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.semantics.selected
@@ -591,7 +592,9 @@ private fun JourneyBar(request: TripRequest, now: java.time.LocalDateTime, onBac
         if (conditionNeedsFullWidth(maxWidth, condition)) {
             // 누르는 영역은 두 줄 전체이고 뒤로 버튼은 그 위에 놓인다. 화면 읽기와 키보드는 지금처럼 뒤로 → 여정 순서로 간다.
             // 키보드 순서는 놓는 순서를 따르므로 버튼을 먼저 놓고, 누름을 버튼이 받도록 zIndex로 위에 올린다.
-            back(Modifier.zIndex(1f).padding(start = Spacing.s))
+            // IconButton이 직접 받는 자리는 40dp 원이고, 48dp까지는 그 자리를 직접 받는 것이 없을 때만 넓혀 준다. 밑에 깔린 여정 바가
+            // 가져가지 않도록 48dp 상자가 누름을 직접 받는다. 상자는 아무 일도 하지 않고 안의 버튼이 누름을 처리한다.
+            Box(Modifier.zIndex(1f).padding(start = Spacing.s).size(Spacing.touch).pointerInput(Unit) {}) { back(Modifier) }
             Column(Modifier.fillMaxWidth().heightIn(min = Sizes.journeyBar).semantics { traversalIndex = 1f }.testTag("candidates_journey_bar").then(tap)) {
                 com.sunseat.app.ui.input.JourneySummary(request.origin.name, request.destination.name, subtitle = null,
                     Modifier.fillMaxWidth().heightIn(min = Spacing.touch).padding(start = JourneyTextStart, end = Spacing.screen))
