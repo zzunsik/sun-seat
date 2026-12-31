@@ -1,5 +1,8 @@
 package com.sunseat.app.ui.result
 
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -29,6 +32,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -40,23 +45,31 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import com.sunseat.app.ui.icons.SunSeatIcons
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
@@ -102,6 +115,9 @@ import com.sunseat.app.ui.theme.bodyByWords
 import com.sunseat.app.ui.theme.ellipsizedByWords
 import com.sunseat.app.ui.theme.headingByWords
 import com.sunseat.app.ui.theme.SunSeatTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
@@ -226,8 +242,9 @@ fun ResultScreen(
                 if (result == null) {
                     Loading(insets.calculateTopPadding(), animateIn)
                 } else {
-                    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberBringBetween(topPadding, bottomPadding)) {
-                        ResultContent(request, result, actions, animateIn, zone, topPadding, bottomPadding, routeSaved, state.weather, showNames, actionsInBody)
+                    val bodyScroll = rememberBodyScroll()
+                    UncoveredArea(bodyScroll, constraints, topPadding, bottomPadding) {
+                        ResultContent(request, result, actions, bodyScroll, animateIn, zone, topPadding, bottomPadding, routeSaved, state.weather, showNames, actionsInBody)
                     }
                 }
             }.map { it.measure(constraints) }
@@ -247,6 +264,104 @@ private enum class ResultScreenSlot { Top, ActionsWidth, Bottom, Body }
 
 /** 테스트가 결과 본문의 위·아래 여백(캡슐 측정값에서 구한 값)을 읽는 의미 속성(낭독에는 쓰이지 않는다, #283). */
 val ResultBodyPaddingKey = androidx.compose.ui.semantics.SemanticsPropertyKey<Pair<Dp, Dp>>("ResultBodyPadding")
+
+/**
+ * 결과 본문의 스크롤. TalkBack의 보이기 동작은 포커스를 받은 요소에서 위로 올라가며 만나는 스크롤 영역마다 모자란 거리를 구해
+ * 차례로 스크롤을 부탁한다. 본문([byBody])은 화면 전체를, [UncoveredArea]([byUncoveredArea])는 가리지 않는 자리를 기준으로 하므로
+ * 뒤의 부탁은 앞 거리에 이어지는 나머지다. 스크롤은 새로 시작하면 앞의 것을 멈추므로 두 거리를 더해 한 번에 움직인다(#358).
+ */
+private class BodyScroll(val state: ScrollState, private val scope: CoroutineScope) {
+    private var bodyDistance = 0f
+    private var waiting: Job? = null
+
+    fun byBody(distance: Float): Boolean {
+        bodyDistance = distance
+        return start(distance)
+    }
+
+    /** 움직이던 본문이 멈춘 뒤 [action]을 부른다. 뒤에 온 부탁이 앞의 것을 대신한다. */
+    fun afterRest(action: () -> Unit) {
+        waiting?.cancel()
+        waiting = scope.launch {
+            snapshotFlow { state.isScrollInProgress }.first { !it }
+            action()
+        }
+    }
+
+    fun byUncoveredArea(rest: Float): Boolean = rest != 0f && start(bodyDistance + rest)
+
+    private fun start(distance: Float): Boolean {
+        scope.launch { state.animateScrollBy(distance) }
+        return true
+    }
+}
+
+@Composable
+private fun rememberBodyScroll(): BodyScroll {
+    val state = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    return remember(state, scope) { BodyScroll(state, scope) }
+}
+
+/**
+ * 본문 요소가 접근성 포커스를 받으면 보이기 동작을 부른다(#358). TalkBack이 이 동작을 늘 부르지는 않아, 캡슐이나
+ * 시스템 바에 걸친 요소가 가린 채 포커스를 받는다(에뮬레이터에서 확인). Compose에는 접근성 포커스를 알려 주는 수단이 없어 [compose] 화면이 부모로 보내는 접근성 이벤트를 본다.
+ * 손가락으로 화면을 더듬는 동안 움직이면 손가락 밑의 요소가 계속 바뀌므로 손을 뗀 뒤에 부른다. TalkBack은 본문을 한 쪽 넘기는
+ * 도중에 포커스를 옮기기도 하므로, 움직임이 끝난 자리에서 거리를 구한다.
+ */
+private class ShowAccessibilityFocus(private val compose: View, private val scroll: BodyScroll) : View.AccessibilityDelegate() {
+    private var hovered = 0
+    private var waiting = false
+
+    override fun onRequestSendAccessibilityEvent(host: ViewGroup, child: View, event: AccessibilityEvent): Boolean {
+        when (event.eventType) {
+            // 다른 요소로 옮겨 가면 새 요소의 ENTER가 앞 요소의 EXIT보다 먼저 온다.
+            AccessibilityEvent.TYPE_VIEW_HOVER_ENTER -> hovered++
+            AccessibilityEvent.TYPE_VIEW_HOVER_EXIT -> hovered = (hovered - 1).coerceAtLeast(0)
+            AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED -> waiting = true
+        }
+        if (waiting && hovered == 0) {
+            waiting = false
+            scroll.afterRest(::show)
+        }
+        return super.onRequestSendAccessibilityEvent(host, child, event)
+    }
+
+    private fun show() {
+        val provider = compose.accessibilityNodeProvider ?: return
+        val nodes = (compose as? RootForTest)?.semanticsOwner?.getAllSemanticsNodes(mergingEnabled = true) ?: return
+        val focused = nodes.firstOrNull { node ->
+            generateSequence(node.parent) { it.parent }.any { ResultBodyPaddingKey in it.config } &&
+                provider.createAccessibilityNodeInfo(node.id)?.isAccessibilityFocused == true
+        } ?: return
+        provider.performAction(focused.id, android.R.id.accessibilityActionShowOnScreen, null)
+    }
+}
+
+/**
+ * 결과 본문에서 떠 있는 부품과 시스템 바에 가리지 않는 자리(#347, #358). 본문은 위 캡슐과 시스템 바(또는 아래 캡슐) 밑까지
+ * 이어지므로, 포커스를 받은 요소를 화면 전체가 아니라 [top]과 [bottom] 여백을 뺀 영역에 들인다. 키보드 포커스는
+ * [BringIntoViewSpec]으로, TalkBack은 이 영역 크기의 스크롤 의미로 같은 여백을 쓴다. [body]는 화면 전체 크기([screen])로 재고 자르지
+ * 않으므로 그려지는 자리와 터치 영역은 그대로다.
+ */
+@Composable
+private fun UncoveredArea(scroll: BodyScroll, screen: Constraints, top: Dp, bottom: Dp, body: @Composable () -> Unit) {
+    val view = LocalView.current
+    DisposableEffect(view, scroll) {
+        val parent = view.parent as? ViewGroup
+        parent?.accessibilityDelegate = ShowAccessibilityFocus(view, scroll)
+        onDispose { parent?.accessibilityDelegate = null }
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberBringBetween(top, bottom)) {
+        Layout(
+            content = body,
+            modifier = Modifier.padding(top = top, bottom = bottom).semantics { scrollBy { _, y -> scroll.byUncoveredArea(y) } },
+        ) { measurables, area ->
+            val placeables = measurables.map { it.measure(screen) }
+            layout(area.maxWidth, area.maxHeight) { placeables.forEach { it.place(0, -top.roundToPx()) } }
+        }
+    }
+}
 
 /**
  * 키보드 포커스가 옮겨 갈 때 본문을 스크롤하는 거리(#347). 본문은 위 캡슐과 시스템 바(또는 아래 캡슐) 밑까지 이어지므로,
@@ -369,6 +484,7 @@ private fun ResultContent(
     request: TripRequest,
     result: TripResult,
     actions: ResultActions,
+    scroll: BodyScroll,
     animateIn: Boolean,
     zone: ZoneId,
     topPadding: Dp,
@@ -412,8 +528,12 @@ private fun ResultContent(
     Column(
         Modifier
             .fillMaxSize()
-            .semantics { this[ResultBodyPaddingKey] = topPadding to bottomPadding }
-            .verticalScroll(rememberScrollState())
+            .semantics {
+                this[ResultBodyPaddingKey] = topPadding to bottomPadding
+                // verticalScroll의 같은 동작을 덮는다. 움직이는 거리는 같고, 보이기 동작의 나머지 거리와 이어진다(#358).
+                scrollBy { _, y -> scroll.byBody(y) }
+            }
+            .verticalScroll(scroll.state)
             .padding(horizontal = Spacing.screen)
             .padding(top = topPadding, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(Spacing.m),

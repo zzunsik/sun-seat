@@ -5,7 +5,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -118,7 +117,7 @@ class ResultSunDiagramWrapTest(private val wordJoiner: Boolean) {
     private fun captureSunCard(title: String, name: String) {
         val top = compose.onNodeWithText(title, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
         val capsule = compose.onNodeWithTag("result_journey_bar").fetchSemanticsNode().boundsInRoot
-        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, top - capsule.bottom - capsule.height / 2) }
+        compose.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(com.sunseat.app.ui.result.ResultBodyPaddingKey)).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, top - capsule.bottom - capsule.height / 2) }
         compose.waitForIdle()
         if (!wordJoiner) compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
     }

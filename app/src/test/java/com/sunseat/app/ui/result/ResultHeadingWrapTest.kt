@@ -8,7 +8,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -104,7 +103,7 @@ class ResultHeadingWrapTest(private val wordJoiner: Boolean) {
     private fun captureSunSide(theme: String) {
         val title = compose.onNodeWithText("해는 주로 진행 방향 오른쪽에 있어요", useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
         val capsule = compose.onNodeWithTag("result_journey_bar").fetchSemanticsNode().boundsInRoot
-        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, title - capsule.bottom - capsule.height / 2) }
+        compose.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(com.sunseat.app.ui.result.ResultBodyPaddingKey)).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, title - capsule.bottom - capsule.height / 2) }
         compose.waitForIdle()
         if (!wordJoiner) compose.onRoot().captureRoboImage("src/test/screenshots/result_sun_side_small_large_$theme.png")
     }

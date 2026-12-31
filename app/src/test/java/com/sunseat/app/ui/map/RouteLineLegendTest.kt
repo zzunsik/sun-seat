@@ -12,7 +12,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -147,7 +146,7 @@ class RouteLineLegendTest(private val wordJoiner: Boolean) {
         fun capsule() = compose.onAllNodes(SemanticsMatcher.expectValue(OverlayKey, "result_actions_capsule"), useUnmergedTree = true).fetchSemanticsNodes()
             .singleOrNull()?.boundsInRoot ?: screen.copy(top = screen.bottom)
         val legend = compose.onNodeWithTag(RESULT_LINE_LEGEND_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, legend.bottom - (capsule().top - legend.height * 2)) }
+        compose.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(com.sunseat.app.ui.result.ResultBodyPaddingKey)).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, legend.bottom - (capsule().top - legend.height * 2)) }
         compose.waitForIdle()
         val shown = compose.onNodeWithTag(RESULT_LINE_LEGEND_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue("legend $shown sits above the bottom action bar ${capsule()}", shown.bottom <= capsule().top)

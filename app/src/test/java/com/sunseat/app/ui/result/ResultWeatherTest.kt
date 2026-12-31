@@ -80,7 +80,7 @@ class ResultWeatherTest {
         val theme = if (dark) "dark" else "light"
         shot("result_weather_${name}_$theme")
         if (compose.onAllNodesWithTag("result_legs_weather_source").fetchSemanticsNodes().isNotEmpty()) {
-            compose.onNode(androidx.compose.ui.test.hasScrollAction())
+            compose.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(com.sunseat.app.ui.result.ResultBodyPaddingKey))
                 .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, 100_000f) }
             compose.waitForIdle()
             shot("result_weather_${name}_legs_$theme")
